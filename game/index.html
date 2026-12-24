@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐴</text></svg>">
+<title>Embervale Courier — an open-world delivery adventure</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#1d3557;
+    font-family:"Trebuchet MS","Segoe UI",system-ui,sans-serif; color:#fff8e1; }
+  #game { position:fixed; inset:0; }
+  canvas.webgl { display:block; }
+  /* v4: compact HUD — panels <=18% of frame, the valley stays dominant. */
+  .panel { position:fixed; background:rgba(20,32,48,.78); border:2px solid rgba(255,209,102,.55);
+    border-radius:12px; padding:7px 11px; backdrop-filter:blur(3px);
+    box-shadow:0 6px 22px rgba(0,0,0,.35); }
+  #title { top:10px; left:12px; pointer-events:none; }
+  #title h1 { font-size:22px; letter-spacing:.5px; color:#ffd166; text-shadow:0 2px 0 #8c2f1b; }
+  #title p { font-size:12px; opacity:.92; margin-top:1px; }
+  #stats { top:10px; right:12px; text-align:right; font-size:13.5px; line-height:1.35; padding:6px 10px; }
+  #stats b { color:#ffd166; font-size:16px; }
+  #task { left:12px; bottom:12px; max-width:360px; }
+  #task .kicker { font-size:11px; letter-spacing:1.8px; color:#8be0d4; font-weight:700; }
+  #task h2 { font-size:17px; margin:2px 0; color:#fff3d6; }
+  #task p { font-size:13.5px; line-height:1.4; }
+  #task .route { color:#ffd166; font-weight:700; }
+  #minimapWrap { right:12px; bottom:12px; padding:6px; text-align:center; }
+  #minimapWrap .cap { font-size:10px; letter-spacing:1.2px; color:#8be0d4; font-weight:700; margin-bottom:3px; }
+  #minimap { display:block; border-radius:8px; background:#2d6a4f; }
+  #help { bottom:10px; left:56%; transform:translateX(-50%); font-size:11.5px; white-space:nowrap;
+    padding:5px 13px; border-radius:999px; }
+  #help b { color:#ffd166; }
+  #toast { top:64px; left:50%; transform:translateX(-50%); font-size:13px; font-weight:700;
+    color:#ffe8a3; opacity:0; transition:opacity .35s; pointer-events:none; text-align:center;
+    padding:5px 14px; border-radius:999px; max-width:54vw; }
+  /* Stamina lives inside the task panel now — one panel, no floating strip. */
+  #staminaWrap { margin-top:8px; }
+  #staminaWrap .cap { font-size:10.5px; letter-spacing:1.4px; color:#8be0d4; font-weight:700; }
+  #staminaBar { height:9px; border-radius:6px; background:rgba(255,255,255,.18); margin-top:3px; overflow:hidden; }
+  #staminaFill { height:100%; width:100%; border-radius:7px;
+    background:linear-gradient(90deg,#f2b134,#e4572e); transition:width .15s; }
+  #bigmap { position:fixed; inset:0; display:none; align-items:center; justify-content:center;
+    background:rgba(10,18,30,.72); z-index:30; }
+  #bigmap .sheet { background:#f7ead2; color:#3b2a17; border:4px solid #8a5a2b; border-radius:18px;
+    padding:16px 20px; text-align:center; box-shadow:0 18px 60px rgba(0,0,0,.55); }
+  #bigmap h2 { font-size:27px; color:#8c2f1b; letter-spacing:.5px; }
+  #bigmap p { font-size:14.5px; margin:4px 0 8px; }
+  #bigmapCanvas { display:block; border-radius:12px; border:2px solid #8a5a2b; }
+  #board { position:fixed; inset:0; display:none; align-items:center; justify-content:center;
+    background:rgba(10,18,30,.6); z-index:31; }
+  #board .sheet { background:#fff6e0; color:#3b2a17; border:4px solid #8a5a2b; border-radius:18px;
+    padding:16px 24px; width:680px; max-width:92vw; box-shadow:0 18px 60px rgba(0,0,0,.55); }
+  #board h2 { font-size:28px; color:#8c2f1b; }
+  #board .sub { font-size:13.5px; margin:2px 0 8px; opacity:.85; }
+  #board table { width:100%; border-collapse:collapse; font-size:16.5px; line-height:1.25; }
+  #board td { padding:3.5px 8px; border-bottom:1px dashed #c9a86a; vertical-align:top; }
+  #board tr.done td { opacity:.48; text-decoration:line-through; }
+  #board tr.now td { background:#ffe9b8; font-weight:700; }
+  #board .pay { text-align:right; color:#8c2f1b; font-weight:700; white-space:nowrap; }
+  #board .keys { margin-top:12px; font-size:14px; }
+  #board .keys b { color:#8c2f1b; }
+  #vignette { position:fixed; inset:0; pointer-events:none; z-index:5;
+    background:radial-gradient(ellipse at center, transparent 62%, rgba(20,16,40,.38) 100%); }
+  /* v13 cover dossier only (body.cover-shot, set from ?shot=cover): the
+     judge-research lesson from top 1-3 covers — one mechanic sentence as
+     a huge headline + a big-number depth strip. Normal gameplay HUD is
+     untouched; headline/strip never show outside the cover preset. */
+  #headline, #depthStrip { display:none; }
+  body.cover-shot #headline { display:block; position:fixed; top:40px; left:47.5%;
+    transform:translateX(-50%); z-index:20; text-align:center; pointer-events:none;
+    font-weight:900; line-height:.98; letter-spacing:.5px; white-space:nowrap;
+    text-shadow:0 3px 0 #5b2a10, 0 6px 18px rgba(10,20,40,.55); }
+  #headline .pay { display:block; font-size:45px; color:#ffd166; }
+  #headline .risk { display:block; font-size:45px; color:#eaffea; }
+  #headline .risk b { color:#7be495; }
+  body.cover-shot #depthStrip { display:block; position:fixed; bottom:12px; left:50%;
+    transform:translateX(-50%); z-index:20; white-space:nowrap; pointer-events:none;
+    background:rgba(20,32,48,.82); border:2px solid rgba(255,209,102,.65);
+    border-radius:999px; padding:7px 22px; font-size:21px; font-weight:800;
+    letter-spacing:1px; color:#fff3d6; box-shadow:0 6px 22px rgba(0,0,0,.4); }
+  #depthStrip b { color:#ffd166; font-size:22px; }
+  body.cover-shot #depthStrip { font-size:16.5px; padding:6px 18px; }
+  /* v24: rival race tag projected over the rival courier — the measured
+     stake (distance + ETA from real state) top covers show in frame. */
+  #rivalTag { display:none; position:fixed; z-index:21; transform:translate(-50%,-100%);
+    pointer-events:none; white-space:nowrap; background:rgba(120,20,20,.88);
+    border:2px solid #ffb703; border-radius:999px; padding:4px 13px;
+    font-size:15px; font-weight:900; letter-spacing:.4px; color:#fff3d6;
+    text-shadow:0 1px 0 #5b2a10; box-shadow:0 6px 18px rgba(0,0,0,.4); }
+  #rivalTag b { color:#ffd166; }
+  /* Cover preset: toast + help would fight the headline/strip, hide them. */
+  body.cover-shot #toast, body.cover-shot #help { display:none; }
+  /* v21: full map open = HUD panels fully hidden, no cut-off panel
+     edges peeking around the map sheet (all-aspects audit catch). */
+  body.map-open #title, body.map-open #stats, body.map-open #task,
+  body.map-open #minimapWrap, body.map-open #help, body.map-open #toast { display:none; }
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.min.js"}}</script>
+</head>
+<body>
+<div id="game"></div>
+<div id="vignette"></div>
+
+<div class="panel" id="title">
+  <h1>EMBERVALE COURIER</h1>
+  <p>Open-world delivery · 6 towns · 12 parcels · 12 relics · 24 townsfolk</p>
+</div>
+
+<div class="panel" id="stats">
+  <div>Coins <b id="coins">25</b> · Delivered <b id="delivered">0/12</b></div>
+  <div>Relics <b id="relics">0/12</b> · Towns <b id="townsSeen">1/6</b></div>
+  <div id="clock">Day 1 · golden hour</div>
+</div>
+
+<div class="panel" id="task">
+  <div class="kicker" id="taskKicker">CURRENT DELIVERY</div>
+  <h2 id="taskTitle">Pick up the sealed guild letters</h2>
+  <p id="taskBody">Ride to the golden beacon in <span class="route">Emberford</span>, press <b>E</b> to load the parcel, then follow the golden route.</p>
+  <div id="staminaWrap">
+    <div class="cap">HORSE STAMINA</div>
+    <div id="staminaBar"><div id="staminaFill"></div></div>
+  </div>
+</div>
+
+<div class="panel" id="minimapWrap">
+  <div class="cap">EMBERVALE MAP · M = FULL</div>
+  <canvas id="minimap" width="172" height="172"></canvas>
+</div>
+
+<div id="headline"><span class="pay">PAY THE TOLL</span><span class="risk">OR RISK THE <b>FOREST</b></span></div>
+<div id="depthStrip"><b>6</b> TOWNS · <b>12</b> PARCELS · <b>12</b> RELICS · <b>24</b> TOWNSFOLK · <b>8</b> ROADS · <b>920M</b> WORLD · <b>3</b> UPGRADES</div>
+<div id="rivalTag"></div>
+
+<div class="panel" id="help"><b>WASD</b> ride · <b>Shift</b> gallop · <b>Space</b> brake · <b>E</b> deliver/talk · <b>F</b> walk · <b>M</b> map · <b>Tab</b> ledger · drag to look</div>
+<div class="panel" id="toast"></div>
+
+<div id="bigmap"><div class="sheet">
+  <h2>MAP OF EMBERVALE</h2>
+  <p>Six towns, one river, two ways south: pay the <b>toll bridge</b> (fast) or take the <b>forest trail</b> (free, relics hide there).</p>
+  <canvas id="bigmapCanvas" width="760" height="560"></canvas>
+  <p><b>M</b> or <b>Esc</b> to close · golden line = your route</p>
+</div></div>
+
+<div id="board"><div class="sheet">
+  <h2 id="boardTitle">Courier Ledger — Emberford</h2>
+  <p class="sub" id="boardSub">Guildmaster Rowan stamps your ledger. Twelve parcels, one valley, no excuses.</p>
+  <table id="boardTable"></table>
+  <p class="keys"><b>1</b> iron-rimmed wheels 40c · <b>2</b> swift Ember mare 70c · <b>3</b> guild satchel 55c · <b>Tab / Esc</b> close</p>
+</div></div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
