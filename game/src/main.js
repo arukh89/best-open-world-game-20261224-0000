@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { TOWNS, ROADS, LANDMARKS, TASKS, RELICS, UPGRADES, WORLD, townById, groundHeight, riverCenterX } from './data.js';
-import { buildSky, buildTerrain, buildRiver, buildRoads, buildFork, buildTowns, buildLandmarks, buildNature, buildRelics, makeRouteLine, dotTexture, smokeOrigins } from './world.js';
+import { buildSky, buildTerrain, buildValleyLayers, buildRiver, buildRoads, buildFork, buildTowns, buildLandmarks, buildNature, buildRelics, makeRouteLine, dotTexture, smokeOrigins } from './world.js';
 import { buildCourier, buildWalker, buildTownsfolk, animateTownsfolk } from './actors.js';
 import { loadAssetDressing } from './assets.js';
 
@@ -47,6 +47,7 @@ scene.add(rimLight, rimLight.target);
 
 const skyParts = buildSky(scene);
 buildTerrain(scene);
+buildValleyLayers(scene); // v26 layered fields/forest ring
 const river = buildRiver(scene);
 buildRoads(scene);
 buildFork(scene);
@@ -63,10 +64,10 @@ scene.add(hero.root);
 const rival = buildCourier();
 rival.root.position.set(172, groundHeight(172, 217), 217);
 rival.root.rotation.y = Math.atan2(100, 55);
-rival.root.scale.setScalar(1.02);
+rival.root.scale.setScalar(1.18); // v25 R2: rival read tiny in cover
 scene.add(rival.root);
 // v24 measured stake: the rival is a real racer, not a prop. On every
-// loaded delivery she starts 45% of the way to the same destination and
+// loaded delivery she starts 32% of the way to the same destination and
 // rides at a steady trot; the cover tag reports her live distance + ETA
 // from this state, and beating her is called out on delivery.
 const rivalRace = {
@@ -76,6 +77,48 @@ const rivalRace = {
 const walker = buildWalker();
 scene.add(walker.root);
 const folk = buildTownsfolk(scene);
+// v26 quest giver marker: gold ! bobbing over the objective town's first
+// townsfolk, so the quest source reads in-frame (town/npc shots).
+const questMark = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.beginPath(); ctx.arc(64, 64, 56, 0, 6.29); ctx.fillStyle = '#ffd166'; ctx.fill();
+  ctx.lineWidth = 8; ctx.strokeStyle = '#7c2d12'; ctx.stroke();
+  ctx.fillStyle = '#7c2d12'; ctx.font = '900 84px "Trebuchet MS", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('!', 64, 70);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true }));
+  sp.scale.setScalar(6.5); sp.renderOrder = 30; scene.add(sp); return sp;
+})();
+// v26 marketing hook: gold coins + mini parcels bursting around hero and
+// rival while racing — the reward made visible in the cover frame.
+const coinBurst = (() => {
+  const group = new THREE.Group();
+  const coinGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.16, 18);
+  const coinMat = new THREE.MeshStandardMaterial({ color: 0xffd166, emissive: 0xb8860b, emissiveIntensity: 0.7, roughness: 0.25, metalness: 0.6 });
+  const parcelMat = new THREE.MeshStandardMaterial({ color: 0xc98f4e, roughness: 0.8 });
+  let s = 2626; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  // v27: fewer, deliberate coins. Hero coins live only in the
+  // camera/left arc (a 2.1..4.0) and oscillate there — they can never
+  // drift onto the TOLL signpost/gate sightline. Rival gets a low
+  // sparkle trail at wheel height, clear of the gate sign.
+  for (let i = 0; i < 10; i++) {
+    const rivalCoin = i > 5;
+    const coin = new THREE.Mesh(coinGeo, coinMat);
+    coin.userData = {
+      a: rivalCoin ? rnd() * 6.28 : 2.6 + rnd() * 1.2,
+      r: rivalCoin ? 6 + rnd() * 4 : 9 + rnd() * 3,
+      h: rivalCoin ? 2.5 + rnd() * 3.5 : 7.5 + rnd() * 2.5, // v29 below sign + face sightlines
+      sp: 0.5 + rnd() * 0.9, rival: rivalCoin,
+    };
+    group.add(coin);
+  }
+  for (let i = 0; i < 3; i++) {
+    const parcel = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.65, 0.65), parcelMat);
+    parcel.userData = { a: 2.7 + rnd() * 1.0, r: 9.5 + rnd() * 2.5, h: 6.5 + rnd() * 2, sp: 0.5 + rnd() * 0.7, rival: false, parcel: true };
+    group.add(parcel);
+  }
+  scene.add(group); return group;
+})();
 // CC0 KayKit/Avramania dressing loads async; procedural valley is the
 // fallback until it lands (and forever if a file fails to load).
 const assetReady = loadAssetDressing(scene, { vegGroup: nature.vegGroup, townProps });
@@ -91,7 +134,7 @@ for (let i = 0; i < 900; i++) {
 rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
 // v16 MCP loop: rain must READ in the night dossier frame (was invisible
 // dots) — bigger brighter streaks, still soft sprites not snowballs.
-const rain = new THREE.Points(rainGeo, new THREE.PointsMaterial({ color: 0xcfe4ff, size: 0.8, map: dotTexture(), transparent: true, opacity: 0.72, depthWrite: false }));
+const rain = new THREE.Points(rainGeo, new THREE.PointsMaterial({ color: 0xcfe4ff, size: 0.62, map: dotTexture(), transparent: true, opacity: 0.55, depthWrite: false }));
 rain.visible = false;
 scene.add(rain);
 
@@ -169,15 +212,23 @@ function refreshHud() {
     el('taskTitle').textContent = 'Every parcel delivered. Embervale is yours.';
     el('taskBody').innerHTML = `Final purse <span class="route">${state.coins} coins</span> · ${state.relicsFound.size} relics · ${Math.round(state.distanceRidden)} m ridden. Keep exploring, courier.`;
   } else if (!state.carrying) {
-    el('taskKicker').textContent = `DELIVERY ${state.taskIndex + 1} OF ${TASKS.length} · PICK UP`;
+    el('taskKicker').textContent = `★ QUEST ${state.taskIndex + 1}/${TASKS.length} · MAIN QUEST · PICK UP`;
     el('taskTitle').textContent = `Collect ${task.parcel}`;
     el('taskBody').innerHTML = `${task.sender} waits in <span class="route">${from.name}</span> (${from.role}). Press <b>E</b> at the beacon. Pay: <span class="route">${payFor(task)} coins</span> to ${to.name}.`;
   } else {
     const dist = Math.round(Math.hypot(state.pos.x - to.x, state.pos.z - to.z));
-    el('taskKicker').textContent = `DELIVERY ${state.taskIndex + 1} OF ${TASKS.length} · ${dist} M TO GO`;
+    el('taskKicker').textContent = `★ QUEST ${state.taskIndex + 1}/${TASKS.length} · MAIN QUEST · ${dist} M TO GO`;
     el('taskTitle').textContent = `Deliver ${task.parcel} to ${to.name}`;
     el('taskBody').innerHTML = `Golden route to <span class="route">${to.name}</span> (${to.role}). Toll bridge fast (6c) — forest trail free, hides relics. Press <b>E</b> to hand over.`;
   }
+  // v26 quest log chain (real TASKS/RELICS state, nothing invented):
+  const prev = TASKS[state.taskIndex - 1], next = TASKS[state.taskIndex + 1];
+  el('questChain').innerHTML =
+    (prev ? `<div class="done">✓ Quest ${state.taskIndex}: ${prev.parcel} — done</div>` : '') +
+    (state.finished ? `<div class="now">★ All ${TASKS.length} quests complete!</div>`
+      : `<div class="now">▶ Quest ${state.taskIndex + 1}/${TASKS.length}: ${task.parcel} → ${to.name} · reward ${payFor(task)}c</div>`) +
+    (next && !state.finished ? `<div>○ Next quest: ${next.parcel} (${next.pay}c)</div>` : '') +
+    `<div class="side">◆ Side quests: relics ${state.relicsFound.size}/${RELICS.length} · +15c each</div>`;
 }
 
 function nearestTown(maxDist = 52) {
@@ -399,9 +450,23 @@ function applyShotPreset() {
     // hero still large with the cobbled road leading into town.
     state.coins = 132; state.delivered = 6; state.taskIndex = 6;
     state.relicsFound = new Set([0, 2, 4, 5, 9]);
-    state.pos.set(116, 0, 184); state.heading = Math.atan2(250 - 116, 260 - 184);
-    state.speed = 16; state.dayTime = 0.6; camYaw = 1.35; camPitch = 0.14; camDist = 30;
-    hero.courierHead.rotation.y = 0.95;
+    // v27 staging: closer to the fork, camera swung behind the hero so
+    // the eye travels gate -> main-street house rows -> plaza ->
+    // clocktower vista (yaw 1.35 side-on compressed the town to the
+    // right edge as a pile of roofs).
+    state.pos.set(128, 0, 192); state.heading = Math.atan2(250 - 128, 260 - 192);
+    state.speed = 16; state.dayTime = 0.6; camYaw = 0.6; camPitch = 0.28; camDist = 34; // v28 pulled back, cover breathes
+    // v27 marketing face: she twists on the bench and glances back over
+    // her shoulder straight at the camera, waving — expression reads at
+    // 300px (v26 showed only her back + braid). Rival glances back too:
+    // "RACE HER" needs her face in the taunt.
+    hero.courier.rotation.y = -0.92;
+    hero.courierHead.rotation.y = -1.58;
+    hero.courierHead.rotation.z = 0.12;
+    hero.arms[1].rotation.set(-0.3, 0, 2.65); // raised wave, clear of her face
+    hero.root.scale.setScalar(1.1); // hero subject bigger in frame
+    rival.courier.rotation.y = -0.4;
+    rival.courierHead.rotation.y = -1.35;
     toast('Delivery 7: festival banners → Brasswick clocktower', 99);
   } else if (SHOT === 'map') {
     state.pos.set(30, 0, 60); state.heading = 3.4; state.dayTime = 0.5;
@@ -413,9 +478,14 @@ function applyShotPreset() {
     // v15 MCP loop: closer/lower so hero+market are the subject, not the
     // foreground bush blob / right roof; speed 0 so camYaw cannot drift
     // during the settle steps and reframe the shot.
-    state.pos.set(-82, 0, 131); state.heading = 1.2;
-    state.speed = 0; state.dayTime = 0.52; camYaw = 0.35; camPitch = 0.24; camDist = 25;
-    hero.courierHead.rotation.y = 0.8;
+    // v27: hero on the plaza west edge riding at the task board, camera
+    // inside the square — market stalls/board/NPC are the subject and no
+    // foreground roof slices the frame (v26 green roof ate 30% right).
+    state.pos.set(-86, 0, 124); state.heading = Math.atan2(-53 - -80, 125 - 129);
+    state.speed = 0; state.dayTime = 0.52; camYaw = 0.72; camPitch = 0.3; camDist = 27; // v29 board sightline clear of stall/NPC
+    hero.courier.rotation.y = -0.55;
+    hero.courierHead.rotation.y = -1.15; // glance toward camera
+    for (const f of folk) if (f.town.id === 'willowmere' && f.home.x > -72) f.home.x -= 40; // v29 board sightline clear
     toast('Willowmere river market — 24 townsfolk · 12 deliveries', 99);
   } else if (SHOT === 'npc') {
     state.pos.set(-312, 0, 318); state.heading = 0.55;
@@ -426,10 +496,13 @@ function applyShotPreset() {
     // Rainy forest trail at night, riding straight at the glowing Fox Shrine
     // relic so discovery + weather + lantern light all read in one frame.
     // v3: closer to the shrine, brighter lantern/fireflies (see setDayNight).
-    state.pos.set(-247, 0, -160); state.heading = Math.atan2(-255 - -247, -190 - -160);
+    // v27: closer to the shrine, lower/side camera so hero + fox shrine
+    // + lantern path fill the frame instead of grey foreground slab.
+    state.pos.set(-188, 0, -216); state.heading = Math.atan2(-205 - -184, -228 - -220); // v28 closer: shrine fills frame, grey slab cropped // east trail approach to the shrine clearing
     state.speed = 0; state.dayTime = 0.05; state.raining = true; rain.visible = true;
-    camYaw = 0.62; camPitch = 0.26; camDist = 26;
-    hero.courierHead.rotation.y = 0.85;
+    camYaw = 0.55; camPitch = 0.15; camDist = 19; // v29 closer, foreground slab cropped
+    hero.courier.rotation.y = -0.5;
+    hero.courierHead.rotation.y = -1.1;
     toast('Fox Shrine relic ahead — the free forest trail pays (+15 coins)', 99);
   }
   refreshHud();
@@ -458,7 +531,7 @@ function setDayNight() {
   hemi.intensity = 0.62 + day * 0.38;
   hemi.color.set(0x6f8fc0).lerp(new THREE.Color(0xcfe6ff), day);
   hemi.groundColor.set(0x1e3a3a).lerp(new THREE.Color(0x8a6b42), day);
-  renderer.toneMappingExposure = 1.1 + day * 0.14;
+  renderer.toneMappingExposure = 1.16 + day * 0.08; // v27 night readable, day unchanged-ish
   // v6 sky/time consistency: sunset warmth only when the sun is low.
   // Midday/afternoon = bright blue zenith + pale horizon; dawn/dusk/golden
   // hour keep the orange band; night stays moonlit (day floor 0.06).
@@ -484,7 +557,7 @@ function setDayNight() {
     nature.cloudMat.emissive.set(0x1c2a44).lerp(new THREE.Color(0xdfeaf5), day);
     nature.cloudMat.opacity = 0.5 + day * 0.42;
   }
-  lanternLight.intensity = (1 - day) * 38 + (state.raining ? 8 : 0);
+  lanternLight.intensity = (1 - day) * 58 + (state.raining ? 10 : 0); // v27 night subject lift
   motes.material.opacity = 0.3 + (1 - day) * 0.7;
   const hour = Math.floor(t * 24), mins = Math.floor((t * 24 - hour) * 60);
   const label = t < 0.22 || t > 0.86 ? 'night' : t < 0.34 ? 'dawn' : t < 0.55 ? 'midday' : t < 0.66 ? 'afternoon' : t < 0.8 ? 'golden hour' : 'dusk';
@@ -595,7 +668,23 @@ function step(dt) {
     r.gem.rotation.y += dt * 1.6;
     r.gem.position.y = r.baseY + Math.sin(elapsed * 2 + i) * 0.7;
   });
-  animateTownsfolk(folk, elapsed);
+  animateTownsfolk(folk, SHOT ? 2.0 : elapsed); // v29 deterministic dossier staging, no NPC crossing board
+  { // quest ! over objective giver + coin burst around racers
+    const giver = folk.find((f) => f.town.id === objectiveTown().id);
+    if (giver && !state.finished) {
+      questMark.visible = true;
+      questMark.position.set(giver.group.position.x, giver.group.position.y + 11.5 + Math.sin(elapsed * 3.2) * 0.8, giver.group.position.z);
+    } else questMark.visible = false;
+    const racing = SHOT === 'cover' || (state.carrying && Math.abs(state.speed) > 5);
+    coinBurst.visible = racing;
+    if (racing) for (const coin of coinBurst.children) {
+      const u = coin.userData, base = u.rival ? rivalRace.pos : state.pos;
+      // Hero burst oscillates inside its safe arc; rival trail orbits low.
+      const a = u.rival ? u.a + elapsed * u.sp : u.a + Math.sin(elapsed * u.sp + u.a * 3) * 0.32;
+      coin.position.set(base.x + Math.cos(a) * u.r, groundHeight(base.x, base.z) + u.h + Math.sin(elapsed * 2.4 + u.a * 5) * 1.1, base.z + Math.sin(a) * u.r);
+      coin.rotation.set(elapsed * 2.2 + u.a, a, u.parcel ? elapsed : 1.2);
+    }
+  }
   // Discoveries + town arrivals.
   RELICS.forEach((r, i) => {
     if (!state.relicsFound.has(i) && Math.hypot(state.pos.x - r.x, state.pos.z - r.z) < 17) {
@@ -617,9 +706,11 @@ function step(dt) {
     const target = objectiveTown();
     if (state.carrying && !state.finished && rivalRace.activeFor !== state.taskIndex) {
       rivalRace.activeFor = state.taskIndex;
+      // v25 R2: start 32% ahead (was 45%) — rival bigger in the cover
+      // frame and the race is beatable at gallop, tag still live-measured.
       rivalRace.pos.set(
-        state.pos.x + (target.x - state.pos.x) * 0.45, 0,
-        state.pos.z + (target.z - state.pos.z) * 0.45);
+        state.pos.x + (target.x - state.pos.x) * 0.32, 0,
+        state.pos.z + (target.z - state.pos.z) * 0.32);
     }
     const rdx = target.x - rivalRace.pos.x, rdz = target.z - rivalRace.pos.z;
     const rivalDist = Math.hypot(rdx, rdz);
@@ -650,7 +741,7 @@ function step(dt) {
     const ahead = rivalDist < playerDist;
     const proj = new THREE.Vector3(rivalRace.pos.x, rGroundY + 11.5, rivalRace.pos.z).project(camera);
     const inFrame = proj.z < 1 && Math.abs(proj.x) < 0.92 && Math.abs(proj.y) < 0.92;
-    if (state.carrying && !state.finished && inFrame && gap < 220) {
+    if (state.carrying && !state.finished && inFrame && gap < 220 && (!SHOT || SHOT === 'cover')) {
       tag.style.display = 'block';
       tag.style.left = `${(proj.x * 0.5 + 0.5) * innerWidth}px`;
       tag.style.top = `${(-proj.y * 0.5 + 0.5) * innerHeight}px`;

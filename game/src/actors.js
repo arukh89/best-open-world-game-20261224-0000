@@ -129,18 +129,18 @@ export function buildCourier() {
     new THREE.MeshStandardMaterial({ color: 0xffe8a3, emissive: 0xffb703, emissiveIntensity: 2.4 }));
   lantern.position.set(2.5, 9.4, 3.4); cart.add(lantern);
   const flagPole = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 7.4, 7), MAT(0x6b4423, 0.7));
-  flagPole.position.set(-2.5, 7.2, -3.4); cart.add(flagPole);
+  flagPole.position.set(-3.3, 7.2, -3.4); // v29 clear of courier torso cart.add(flagPole);
   const flag = new THREE.Group();
-  const flagCloth = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.35, 0.12),
+  const flagCloth = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.1, 0.12),
     new THREE.MeshStandardMaterial({ color: 0xe4572e, emissive: 0xe4572e, emissiveIntensity: 0.25, roughness: 0.6 }));
   flag.add(flagCloth);
   for (const s of [-1, 1]) { // guild emblem both faces: gold coin + teal stripe
     const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.08, 18), GLOSS(0xffd166));
     coin.rotation.x = Math.PI / 2; coin.position.set(-0.55, 0, s * 0.1); flag.add(coin);
     const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.3, 0.05), GLOSS(0x0f766e));
-    stripe.position.set(0, -0.42, s * 0.09); flag.add(stripe);
+    stripe.position.set(0, -0.34, s * 0.09); stripe.scale.x = 0.8; flag.add(stripe);
   }
-  flag.position.set(-1.2, 10.35, -3.4); cart.add(flag);
+  flag.position.set(-2.35, 10.5, -3.4); cart.add(flag);
   // Courier standing on the bench: teal coat, orange scarf, satchel, cap.
   const courier = new THREE.Group(); courier.position.set(0, 3.65, 2.9); courier.scale.setScalar(1.18); cart.add(courier);
   const boots = [];
@@ -192,12 +192,23 @@ export function buildCourier() {
   }
   const braidTie = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.12, 8, 14), GLOSS(0xf2b134));
   braidTie.rotation.x = Math.PI / 2; braidTie.position.set(0.1, 2.55, -1.38); courier.add(braidTie);
+  // v27 expression: big glossy eyes + highlights, raised brows, open
+  // smile and rosy cheeks so her face reads at cover/300px when she
+  // glances back at the camera (was two pin-dot eyes, no mouth).
   for (const s of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), MAT(0x1a120b, 0.3));
-    eye.position.set(s * 0.34, 0.08, 0.88); headG.add(eye);
-    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), GLOSS(0xf49cbb));
-    cheek.position.set(s * 0.58, -0.28, 0.78); headG.add(cheek);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), MAT(0x1a120b, 0.2));
+    eye.position.set(s * 0.36, 0.1, 0.86); eye.scale.z = 0.55; headG.add(eye);
+    const spark = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 6), GLOSS(0xffffff));
+    spark.position.set(s * 0.36 + 0.07, 0.19, 0.97); headG.add(spark);
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.1), GLOSS(0x3d2314));
+    brow.position.set(s * 0.37, 0.42, 0.86); brow.rotation.z = s * 0.28; headG.add(brow);
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.27, 10, 8), GLOSS(0xf49cbb));
+    cheek.position.set(s * 0.6, -0.3, 0.74); cheek.scale.z = 0.5; headG.add(cheek);
   }
+  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.09, 8, 16, Math.PI * 0.85), GLOSS(0x8c3b2e));
+  smile.position.set(0, -0.34, 0.88); smile.rotation.z = Math.PI * 1.075; headG.add(smile);
+  const tongue = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), GLOSS(0xef7d9b));
+  tongue.position.set(0, -0.52, 0.84); tongue.scale.set(1.15, 0.55, 0.5); headG.add(tongue);
   const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.34, 10, 18), GLOSS(0xf2b134));
   scarf.rotation.x = Math.PI / 2 - 0.25; scarf.position.y = 5.15; courier.add(scarf);
   const scarfTail = new THREE.Mesh(new THREE.BoxGeometry(0.85, 2.6, 0.22), GLOSS(0xf2b134));

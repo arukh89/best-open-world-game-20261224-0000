@@ -27,7 +27,7 @@ export const ROADS = [
 ];
 
 export const LANDMARKS = [
-  { name: 'Ember Clocktower', x: 266, z: 244, kind: 'clocktower' },
+  { name: 'Ember Clocktower', x: 278, z: 284, kind: 'clocktower' }, // v27: plaza far-side vista terminus of Brasswick main street
   { name: 'Saltspire Lighthouse', x: 130, z: -345, kind: 'lighthouse' },
   { name: 'Old Windmill', x: -170, z: 285, kind: 'windmill' },
   { name: 'Cinder Crystal', x: 375, z: -150, kind: 'crystal' },
@@ -55,7 +55,7 @@ export const TASKS = [
 ];
 
 export const RELICS = [
-  { name: 'Sunken Bell', x: -120, z: -30 }, { name: 'Fox Shrine', x: -255, z: -190 },
+  { name: 'Sunken Bell', x: -120, z: -30 }, { name: 'Fox Shrine', x: -205, z: -228 }, // v27 forest clearing off the trail, clear of Pinehollow roofs
   { name: 'Standing Stones', x: 150, z: 40 }, { name: 'Abandoned Cart', x: 40, z: 320 },
   { name: 'Glowcap Hollow', x: -360, z: 20 }, { name: 'Sky Lantern Post', x: 300, z: 140 },
   { name: 'Mermaid Rock', x: 190, z: -360 }, { name: 'Old Toll Stone', x: -20, z: -170 },

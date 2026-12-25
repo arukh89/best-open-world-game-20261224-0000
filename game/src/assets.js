@@ -112,12 +112,18 @@ function naturePlacements() {
     if (nearRoad(x, z) || nearTown(x, z, 58) || nearCamera(x, z)) continue;
     rocks.push({ x, z, rot: rng() * 6.28, scale: 0.7 + rng() * 1.9 });
   }
+  // v27: nothing may grow in Brasswick's main-street corridor or plaza.
+  const inBrassStreet = (x, z) => {
+    const dx = x - 250, dz = z - 260;
+    const t = dx * 0.876 + dz * 0.482, off = dx * -0.482 + dz * 0.876;
+    return t > -95 && t < 38 && Math.abs(off) < 26;
+  };
   // Plaza-edge KayKit trees so town shots share the forest's glossy style.
   for (const town of TOWNS) {
     for (let i = 0; i < 4; i++) {
       const a = i * 1.7 + town.x * 0.01;
       const x = town.x + Math.cos(a) * 60, z = town.z + Math.sin(a) * 60;
-      if (nearCamera(x, z)) continue; // v15: plaza trees obey camera clear too
+      if (nearCamera(x, z) || inBrassStreet(x, z)) continue; // v15 camera clear, v27 street clear
       trees[(i * 2 + 1) % 7].push({ x, z, rot: a, scale: 0.42 + (i % 2) * 0.08, sx: 0.9 + (i % 3) * 0.12, tint: treeTint() });
     }
     // Amber festival trees: KayKit round trees tinted amber at the exact
@@ -125,7 +131,7 @@ function naturePlacements() {
     for (let i = 0; i < 5; i++) {
       const a = i * 1.35 + town.z * 0.01;
       const x = town.x + Math.cos(a) * 47, z = town.z + Math.sin(a) * 47;
-      if (nearCamera(x, z)) continue;
+      if (nearCamera(x, z) || inBrassStreet(x, z)) continue;
       trees[i % 2 ? 0 : 4].push({
         x, z, rot: a * 2.3, scale: 0.68 + (i % 3) * 0.07,
         sx: 1.02, sz: 0.94, tint: [2.15, 1.08, 0.36],
@@ -138,14 +144,23 @@ function naturePlacements() {
 function townPlacements() {
   const stalls = [], wells = [], barrels = [], fences = [];
   for (const town of TOWNS) {
-    for (let i = 0; i < 3; i++) {
-      const a = i * 2.1 + town.x * 0.01 + 0.55; // offset from procedural stalls
-      const x = town.x + Math.cos(a) * 31, z = town.z + Math.sin(a) * 31;
-      stalls.push({ x, z, rot: Math.atan2(town.x - x, town.z - z), scale: 1, lift: 0.3 });
+    // v27 Brasswick: five market stalls arc the plaza facing the square
+    // (gaps for main-street entry SW and clocktower steps NE), bigger
+    // than village stalls so the market reads from the cover approach.
+    const stallAngles = town.id === 'brasswick'
+      ? [-2.05, -1.35, -0.35, 1.55, 2.25]
+      : [0, 1, 2].map((i) => i * 2.1 + town.x * 0.01 + 0.55);
+    for (const a of stallAngles) {
+      const rr = town.id === 'brasswick' ? 30 : 31;
+      const x = town.x + Math.cos(a) * rr, z = town.z + Math.sin(a) * rr;
+      stalls.push({ x, z, rot: Math.atan2(town.x - x, town.z - z), scale: town.id === 'brasswick' ? 1.15 : 1, lift: 0.3 });
       barrels.push({ x: x + Math.cos(a + 1.2) * 6, z: z + Math.sin(a + 1.2) * 6, rot: a, scale: 1, lift: 0.3 });
       barrels.push({ x: x + Math.cos(a - 1.1) * 6.5, z: z + Math.sin(a - 1.1) * 6.5, rot: a + 2, scale: 0.9, lift: 0.3 });
     }
-    wells.push({ x: town.x + 15, z: town.z - 14, rot: town.x * 0.01, scale: 1, lift: 0.3 });
+    // Brasswick well sits plaza-NW, clear of street + tower vista.
+    wells.push(town.id === 'brasswick'
+      ? { x: town.x - 14, z: town.z + 17, rot: 0.5, scale: 1.1, lift: 0.3 }
+      : { x: town.x + 15, z: town.z - 14, rot: town.x * 0.01, scale: 1, lift: 0.3 });
     // v24 asset logic: fence segments join into three real arcs around
     // the plaza (segment width ~3.5 at target height, spaced 3.4 apart)
     // with gaps between arcs for the roads in — not six floating pieces.
@@ -153,6 +168,12 @@ function townPlacements() {
       for (let i = 0; i < 15; i++) {
         const a = arcStart + town.x * 0.002 + i * (3.4 / 42);
         const x = town.x + Math.cos(a) * 42, z = town.z + Math.sin(a) * 42;
+        // v27: plaza fence must not barricade Brasswick main street.
+        if (town.id === 'brasswick') {
+          const dx = x - 250, dz = z - 260;
+          const t = dx * 0.876 + dz * 0.482, off = dx * -0.482 + dz * 0.876;
+          if (t < 6 && Math.abs(off) < 17) continue;
+        }
         fences.push({ x, z, rot: -a + Math.PI / 2, scale: 1, lift: 0.2 });
       }
     }
