@@ -25,6 +25,11 @@
   #task h2 { font-size:17px; margin:2px 0; color:#fff3d6; }
   #task p { font-size:13.5px; line-height:1.4; }
   #task .route { color:#ffd166; font-weight:700; }
+  /* v26 quest log: chain + side quest readable in-frame (bos: quest?) */
+  #questChain { margin-top:7px; padding-top:6px; border-top:1px solid rgba(255,209,102,.35);
+    font-size:12.5px; line-height:1.45; color:#d8e6f5; }
+  #questChain .done { opacity:.55; } #questChain .now { color:#ffd166; font-weight:800; }
+  #questChain .side { color:#8be0d4; font-weight:700; }
   #minimapWrap { right:12px; bottom:12px; padding:6px; text-align:center; }
   #minimapWrap .cap { font-size:10px; letter-spacing:1.2px; color:#8be0d4; font-weight:700; margin-bottom:3px; }
   #minimap { display:block; border-radius:8px; background:#2d6a4f; }
@@ -67,12 +72,12 @@
      a huge headline + a big-number depth strip. Normal gameplay HUD is
      untouched; headline/strip never show outside the cover preset. */
   #headline, #depthStrip { display:none; }
-  body.cover-shot #headline { display:block; position:fixed; top:40px; left:47.5%;
+  body.cover-shot #headline { display:block; position:fixed; top:14px; left:53%;
     transform:translateX(-50%); z-index:20; text-align:center; pointer-events:none;
     font-weight:900; line-height:.98; letter-spacing:.5px; white-space:nowrap;
     text-shadow:0 3px 0 #5b2a10, 0 6px 18px rgba(10,20,40,.55); }
-  #headline .pay { display:block; font-size:45px; color:#ffd166; }
-  #headline .risk { display:block; font-size:45px; color:#eaffea; }
+  #headline .pay { display:block; font-size:40px; color:#ffd166; -webkit-text-stroke:2px #7c2d12; }
+  #headline .risk { display:block; font-size:26px; color:#eaffea; -webkit-text-stroke:1.5px #14532d; }
   #headline .risk b { color:#7be495; }
   body.cover-shot #depthStrip { display:block; position:fixed; bottom:12px; left:50%;
     transform:translateX(-50%); z-index:20; white-space:nowrap; pointer-events:none;
@@ -80,7 +85,12 @@
     border-radius:999px; padding:7px 22px; font-size:21px; font-weight:800;
     letter-spacing:1px; color:#fff3d6; box-shadow:0 6px 22px rgba(0,0,0,.4); }
   #depthStrip b { color:#ffd166; font-size:22px; }
-  body.cover-shot #depthStrip { font-size:16.5px; padding:6px 18px; }
+  body.cover-shot #depthStrip { font-size:14.5px; padding:5px 15px; opacity:.94; }
+  /* v26 marketing cover: slim panels, sale first */
+  body.cover-shot #title { transform:scale(.82); transform-origin:top left; }
+  body.cover-shot #stats { transform:scale(.85); transform-origin:top right; }
+  body.cover-shot #task { max-width:330px; }
+  body.cover-shot #minimapWrap { transform:scale(.88); transform-origin:bottom right; }
   /* v24: rival race tag projected over the rival courier — the measured
      stake (distance + ETA from real state) top covers show in frame. */
   #rivalTag { display:none; position:fixed; z-index:21; transform:translate(-50%,-100%);
@@ -117,6 +127,7 @@
   <div class="kicker" id="taskKicker">CURRENT DELIVERY</div>
   <h2 id="taskTitle">Pick up the sealed guild letters</h2>
   <p id="taskBody">Ride to the golden beacon in <span class="route">Emberford</span>, press <b>E</b> to load the parcel, then follow the golden route.</p>
+  <div id="questChain"></div>
   <div id="staminaWrap">
     <div class="cap">HORSE STAMINA</div>
     <div id="staminaBar"><div id="staminaFill"></div></div>
@@ -128,8 +139,8 @@
   <canvas id="minimap" width="172" height="172"></canvas>
 </div>
 
-<div id="headline"><span class="pay">PAY THE TOLL</span><span class="risk">OR RISK THE <b>FOREST</b></span></div>
-<div id="depthStrip"><b>6</b> TOWNS · <b>12</b> PARCELS · <b>12</b> RELICS · <b>24</b> TOWNSFOLK · <b>8</b> ROADS · <b>920M</b> WORLD · <b>3</b> UPGRADES</div>
+<div id="headline"><span class="pay">RACE HER TO THE FESTIVAL!</span><span class="risk">PAY THE TOLL — OR RISK THE <b>FOREST</b></span></div>
+<div id="depthStrip"><b>6</b> TOWNS · <b>12</b> QUESTS · <b>12</b> SIDE QUESTS · <b>24</b> TOWNSFOLK · <b>8</b> ROADS · <b>920M</b> WORLD · <b>3</b> UPGRADES</div>
 <div id="rivalTag"></div>
 
 <div class="panel" id="help"><b>WASD</b> ride · <b>Shift</b> gallop · <b>Space</b> brake · <b>E</b> deliver/talk · <b>F</b> walk · <b>M</b> map · <b>Tab</b> ledger · drag to look</div>
