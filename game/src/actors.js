@@ -85,7 +85,7 @@ export function buildCourier() {
   const bench = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.5, 1.7), GLOSS(0x8a5a2b));
   bench.position.set(0, 4.15, 3.15); cart.add(bench);
   const mapTube = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 3.6, 10), GLOSS(0xf3e5cf));
-  mapTube.rotation.z = Math.PI / 2 - 0.25; mapTube.position.set(-1.9, 5.6, 2.2); cart.add(mapTube);
+  mapTube.rotation.z = Math.PI / 2 - 0.25; mapTube.position.set(-2.35, 4.35, 0.4); cart.add(mapTube); // v45 low on the rail: never crosses her face
   const wheels = [];
   for (const s of [-1, 1]) {
     const wheel = new THREE.Group(); wheel.position.set(s * 3.15, 2.55, -0.6); cart.add(wheel);
@@ -121,7 +121,7 @@ export function buildCourier() {
     tag.position.set(x + s * 0.3, 3.65 + s * 0.62, z + s * 0.52); tag.rotation.y = i * 0.35; cart.add(tag);
     const tagStripe = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.22, 0.12), GLOSS(0xe4572e));
     tagStripe.position.copy(tag.position); tagStripe.position.y += 0.24; tagStripe.rotation.y = i * 0.35; cart.add(tagStripe);
-    parcels.push(p);
+    parcels.push(p, bandA, bandB, bandC, tag, tagStripe);
   });
   const lanternPole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 5.6, 7), MAT(0x3d405b, 0.6));
   lanternPole.position.set(2.5, 6.4, 3.4); cart.add(lanternPole);
@@ -129,7 +129,7 @@ export function buildCourier() {
     new THREE.MeshStandardMaterial({ color: 0xffe8a3, emissive: 0xffb703, emissiveIntensity: 2.4 }));
   lantern.position.set(2.5, 9.4, 3.4); cart.add(lantern);
   const flagPole = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 7.4, 7), MAT(0x6b4423, 0.7));
-  flagPole.position.set(-3.3, 7.2, -3.4); // v29 clear of courier torso cart.add(flagPole);
+  flagPole.position.set(-3.3, 7.2, -3.4); cart.add(flagPole); // v44 pole was swallowed by comment
   const flag = new THREE.Group();
   const flagCloth = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.1, 0.12),
     new THREE.MeshStandardMaterial({ color: 0xe4572e, emissive: 0xe4572e, emissiveIntensity: 0.25, roughness: 0.6 }));
@@ -211,8 +211,8 @@ export function buildCourier() {
   tongue.position.set(0, -0.52, 0.84); tongue.scale.set(1.15, 0.55, 0.5); headG.add(tongue);
   const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.34, 10, 18), GLOSS(0xf2b134));
   scarf.rotation.x = Math.PI / 2 - 0.25; scarf.position.y = 5.15; courier.add(scarf);
-  const scarfTail = new THREE.Mesh(new THREE.BoxGeometry(0.85, 2.6, 0.22), GLOSS(0xf2b134));
-  scarfTail.position.set(-0.7, 4.2, -1.05); scarfTail.rotation.x = 0.5; courier.add(scarfTail);
+  const scarfTail = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.9, 0.22), GLOSS(0xf2b134)); // v47 shorter: never reads as a horn across her face in town
+  scarfTail.position.set(-0.72, 4.05, -1.12); scarfTail.rotation.x = 0.85; courier.add(scarfTail);
   // Front scarf knot + chest tail so the scarf reads from a 3/4 view too.
   const scarfKnot = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), GLOSS(0xf2b134));
   scarfKnot.position.set(0.35, 4.95, 0.95); courier.add(scarfKnot);
@@ -365,4 +365,110 @@ export function animateTownsfolk(folk, time) {
     f.arms[0].rotation.x = -swing * 0.8; f.arms[1].rotation.x = swing * 0.8;
     f.dot.position.y = 7.3 + Math.sin(time * 2.6 + f.phase) * 0.28;
   }
+}
+
+// v36 guild dog: the courier's companion trots beside the cart on every
+// road — a living, emotional anchor in cover/town/night frames, animated
+// in main (trot legs, wagging tail, head up toward the courier).
+export function buildGuildDog() {
+  const g = new THREE.Group(); // faces +Z like the courier
+  const coat = 0xf2b134, cream = 0xfff3d6, dark = 0x4a2c17;
+  const body = capsule(0.95, 2.1, coat);
+  body.rotation.x = Math.PI / 2; body.position.y = 2.15; g.add(body);
+  const chest = new THREE.Mesh(new THREE.SphereGeometry(0.98, 14, 10), GLOSS(cream));
+  chest.position.set(0, 2.0, 1.25); chest.castShadow = true; g.add(chest);
+  const saddlePatch = new THREE.Mesh(new THREE.SphereGeometry(0.92, 12, 8), GLOSS(0xe4572e));
+  saddlePatch.scale.set(0.92, 0.62, 1.25); saddlePatch.position.set(0, 2.75, -0.35); g.add(saddlePatch);
+  const head = new THREE.Group(); head.position.set(0, 3.15, 2.05); g.add(head);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.92, 16, 12), GLOSS(coat));
+  skull.castShadow = true; head.add(skull);
+  const muzzle = capsule(0.42, 0.65, cream);
+  muzzle.rotation.x = Math.PI / 2; muzzle.position.set(0, -0.28, 0.95); head.add(muzzle);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), MAT(0x1a120b, 0.3));
+  nose.position.set(0, -0.12, 1.55); head.add(nose);
+  const tongue = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.85), GLOSS(0xef476f));
+  tongue.position.set(0.18, -0.62, 1.05); tongue.rotation.x = 0.35; head.add(tongue);
+  for (const s of [-1, 1]) {
+    const ear = capsule(0.3, 0.85, dark);
+    ear.position.set(s * 0.78, 0.28, -0.15); ear.rotation.z = s * 0.5; head.add(ear);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), MAT(0x1a120b, 0.25));
+    eye.position.set(s * 0.46, 0.3, 0.78); head.add(eye);
+    const spark = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), MAT(0xffffff, 0.2));
+    spark.position.set(s * 0.52, 0.4, 0.92); head.add(spark);
+  }
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.82, 0.2, 8, 18), GLOSS(0x14665a));
+  collar.position.set(0, 2.72, 1.72); collar.rotation.x = 0.5; g.add(collar);
+  const tag = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.12, 12),
+    new THREE.MeshStandardMaterial({ color: 0xffd166, emissive: 0xff9f1c, emissiveIntensity: 0.7, roughness: 0.3, metalness: 0.6 }));
+  tag.rotation.x = Math.PI / 2; tag.position.set(0, 2.05, 2.15); g.add(tag);
+  // Tiny parcel satchel on the back: the dog carries the small letters.
+  const satchel = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.0, 1.7), MAT(0xc98f4e, 0.8));
+  satchel.position.set(0, 3.35, -0.4); satchel.castShadow = true; g.add(satchel);
+  const strap = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.22, 0.3), MAT(0x7c4a03, 0.85));
+  strap.position.set(0, 3.35, -0.4); g.add(strap);
+  const legs = [];
+  for (const [lx, lz] of [[-0.55, 1.05], [0.55, 1.05], [-0.55, -1.15], [0.55, -1.15]]) {
+    const hip = new THREE.Group(); hip.position.set(lx, 1.75, lz); g.add(hip);
+    const leg = capsule(0.3, 1.05, coat); leg.position.y = -0.8; hip.add(leg);
+    const paw = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 8), GLOSS(cream));
+    paw.scale.set(1, 0.62, 1.35); paw.position.set(0, -1.62, 0.18); hip.add(paw);
+    legs.push(hip);
+  }
+  const tail = new THREE.Group(); tail.position.set(0, 2.65, -1.95); g.add(tail);
+  const tailMesh = capsule(0.3, 1.15, coat);
+  tailMesh.position.set(0, 0.62, -0.42); tailMesh.rotation.x = -0.75; tail.add(tailMesh);
+  const tailTip = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 8), GLOSS(cream));
+  tailTip.position.set(0, 1.28, -0.92); tail.add(tailTip);
+  g.scale.setScalar(0.94); // v41 dog was person-height in town/night foreground
+  return { group: g, legs, tail, head };
+}
+
+// v34 festival crowd: 18 real waving fans lining the Brasswick causeway
+// (frame-right foreground of the cover) and the festival plaza edge, so
+// the race has an audience and the right foreground is alive, not empty
+// grass. Count is this array's length — the depth strip quotes it.
+export function buildFestivalCrowd(scene) {
+  const crowd = [];
+  const coats = [0xe4572e, 0x2a9d8f, 0xf2b134, 0xef476f, 0x4cc9f0, 0x9d4edd, 0x74c69d, 0xff8fa3];
+  const skins = [0xf2c49b, 0xd9a066, 0x8d5a3b, 0xffd9b3];
+  const dir = { x: 0.874, z: 0.486 };            // toward Brasswick
+  const right = { x: -0.486, z: 0.874 };         // frame-right of causeway (cover cam proof)
+  const spots = [];
+  for (let i = 0; i < 10; i++) {                  // causeway row, clear of rival lane
+    const t = i * 6, off = 20 + (i % 2) * 4; // v35 pulled inside frame: no fan clipped at cover right edge
+    spots.push({ x: 150 + dir.x * t + right.x * off, z: 205 + dir.z * t + right.z * off, face: Math.atan2(-right.x, -right.z) - 2.4 }); // v41 3/4 face to camera, not faceless backs
+  }
+  for (let i = 0; i < 8; i++) {                   // plaza arc by the clocktower
+    const a = 2.2 + i * 0.34;
+    spots.push({ x: 250 + Math.cos(a) * 30, z: 260 + Math.sin(a) * 30, face: Math.atan2(-Math.cos(a), -Math.sin(a)) });
+  }
+  spots.forEach((sp, i) => {
+    const g = new THREE.Group();
+    const coat = coats[i % coats.length];
+    const body = capsule(0.85, 1.7, coat); body.position.y = 2.9; g.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.8, 16, 12), GLOSS(skins[i % 4]));
+    head.position.y = 5.1; head.castShadow = true; g.add(head);
+    for (const s of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), MAT(0x1a120b, 0.3));
+      eye.position.set(s * 0.28, 5.18, 0.74); g.add(eye);
+      const leg = capsule(0.34, 1.2, 0x3d405b); leg.position.set(s * 0.42, 1.0, 0); g.add(leg);
+    }
+    const hat = new THREE.Mesh(new THREE.ConeGeometry(1.05, 1.3, 12), GLOSS(coats[(i + 3) % coats.length]));
+    hat.position.y = 6.0; hat.castShadow = true; g.add(hat);
+    // One arm raised waving a pennant, the other down — animated in main.
+    const armUp = new THREE.Group(); armUp.position.set(0.95, 4.1, 0); g.add(armUp);
+    const armMesh = capsule(0.3, 1.3, coat); armMesh.position.y = 0.95; armUp.add(armMesh);
+    const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 3.6, 6), MAT(0x6b4423, 0.8));
+    stick.position.y = 3.4; armUp.add(stick);
+    const pennant = new THREE.Mesh(new THREE.ConeGeometry(0.8, 2.3, 3), GLOSS(coats[(i + 5) % coats.length]));
+    pennant.position.set(1.05, 4.9, 0); pennant.rotation.z = -Math.PI / 2; armUp.add(pennant);
+    const armDown = capsule(0.3, 1.3, coat); armDown.position.set(-1.05, 3.2, 0); armDown.rotation.z = 0.35; g.add(armDown);
+    const y = groundHeight(sp.x, sp.z);
+    g.position.set(sp.x, y, sp.z);
+    g.rotation.y = sp.face;
+    g.scale.setScalar(0.98 + (i % 3) * 0.08); // v41 fans not foreground popsicles
+    scene.add(g);
+    crowd.push({ group: g, armUp, baseY: y, phase: i * 1.37 });
+  });
+  return crowd;
 }

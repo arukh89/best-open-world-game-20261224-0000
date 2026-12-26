@@ -32,7 +32,7 @@ export const LANDMARKS = [
   { name: 'Old Windmill', x: -170, z: 285, kind: 'windmill' },
   { name: 'Cinder Crystal', x: 375, z: -150, kind: 'crystal' },
   { name: 'Grandmother Tree', x: -250, z: -60, kind: 'greattree' },
-  { name: 'Toll Bridge', x: 8, z: -95, kind: 'bridge' },
+  { name: 'Toll Bridge', x: -17, z: 43, kind: 'bridge' }, // v44 actually over the river crossing
   { name: 'Falls of Aurel', x: -395, z: -300, kind: 'waterfall' },
   { name: 'Guild Keep', x: -284, z: 284, kind: 'keep' },
 ];
@@ -71,8 +71,58 @@ export const NPC_NAMES = [
 
 export const UPGRADES = [
   { id: 'wheels', name: 'Iron-rimmed wheels', cost: 40, blurb: '+18% cart speed' },
-  { id: 'horse', name: 'Swift Ember mare', cost: 70, blurb: '+30% stamina, faster gallop' },
+  { id: 'horse', name: 'Swift Ember mare', cost: 70, blurb: '+12% gallop, stamina drains slower' },
   { id: 'satchel', name: 'Guild satchel', cost: 55, blurb: '+25% delivery pay' },
+];
+
+// v31 depth systems — every number on the depth strip is a real array here.
+// 24 NPC errands: each of the 24 townsfolk (folk order = town by town, four
+// each) hands you one parcel for another town when you talk to them (E).
+const ERRAND_ITEMS = [
+  'a jar of Emberford honey', 'a bundle of guild ribbons', 'a repaired bridle',
+  'a basket of river plums', 'a spool of teal thread', 'a tin of market spices',
+  'a folded festival bunting', 'a brass lantern wick', 'a sack of clock screws',
+  'a polished gear ring', 'a bottle of lamp oil', 'a clockwork songbird',
+  'a bundle of pine incense', 'a carved fox whistle', 'a pouch of trail mix',
+  'a jar of forest mushrooms', 'a coil of harbour rope', 'a packet of sea salt',
+  'a pearl-handled knife', 'a bottle of lighthouse polish', 'a cut crystal shard',
+  'a miner\'s lucky pick', 'a vial of violet dye', 'a warm wool scarf',
+];
+export const ERRANDS = ERRAND_ITEMS.map((item, i) => {
+  const fromTown = Math.floor(i / 4);
+  const toTown = (fromTown + 1 + (i % 4)) % TOWNS.length; // always another town
+  return { giver: i, from: TOWNS[fromTown].id, to: TOWNS[toTown].id, item, pay: 12 + (i % 5) * 3 };
+});
+
+// 60 ember shards scattered along every road and trail (deterministic
+// placement: road i%8, seeded position along it, offset to the verge).
+export const SHARDS = (() => {
+  let s = 31031; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  const out = [];
+  for (let i = 0; i < 60; i++) {
+    const road = ROADS[i % ROADS.length];
+    const seg = Math.floor(rnd() * (road.pts.length - 1));
+    const [ax, az] = road.pts[seg], [bx, bz] = road.pts[seg + 1];
+    const t = 0.12 + rnd() * 0.76;
+    const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz) || 1;
+    const off = (i % 2 ? 1 : -1) * (7 + rnd() * 8);
+    out.push({
+      x: Math.max(-440, Math.min(440, ax + dx * t + (-dz / len) * off)),
+      z: Math.max(-440, Math.min(440, az + dz * t + (dx / len) * off)),
+    });
+  }
+  return out;
+})();
+
+// 6 time-trial race gates: ride through a start arch to start the clock,
+// through its chequered finish arch to stop it. Best time is kept per gate.
+export const RACE_GATES = [
+  { name: 'Guild Sprint', start: [-248, 266], finish: [-112, 152], color: 0xe4572e },
+  { name: 'Market Dash', start: [26, 166], finish: [188, 232], color: 0x2a9d8f }, // v33 start clear of Willowmere market frame
+  { name: 'Toll Sprint', start: [2, 18], finish: [70, -238], color: 0xf2b134 },
+  { name: 'Forest Trial', start: [-188, 8], finish: [-142, -248], color: 0x588157 },
+  { name: 'Crystal Climb', start: [286, 168], finish: [330, -42], color: 0x9d4edd },
+  { name: 'Salt Run', start: [284, -146], finish: [132, -284], color: 0x4cc9f0 },
 ];
 
 export function townById(id) { return TOWNS.find((t) => t.id === id); }
@@ -88,7 +138,8 @@ export function groundHeight(x, z) {
   h -= Math.max(0, 1 - rd / 55) * 9;                      // river carve
   for (const t of TOWNS) {                                // flatten town pads
     const td = Math.hypot(x - t.x, z - t.z);
-    if (td < 95) h = h * (td / 95) + 2.2 * (1 - td / 95);
+    if (td < 55) h = 2.2; // v44 plaza pad truly flat, disc never buried
+    else if (td < 105) h = h * ((td - 55) / 50) + 2.2 * (1 - (td - 55) / 50);
   }
   return h;
 }

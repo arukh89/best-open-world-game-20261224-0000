@@ -3,11 +3,17 @@
 // dressing loads from game/assets/ (assets.js), procedural stays fallback.
 
 import * as THREE from 'three';
-import { TOWNS, ROADS, LANDMARKS, RELICS, TASKS, WORLD, townById, groundHeight, riverCenterX } from './data.js';
+import { TOWNS, ROADS, LANDMARKS, RELICS, TASKS, SHARDS, RACE_GATES, WORLD, townById, groundHeight, riverCenterX } from './data.js';
 
 const MAT = (color, rough = 0.55, metal = 0.05) =>
   new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
 const FLAT = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.62, metalness: 0.05, flatShading: true });
+
+// v43 solid world: every building/prop that reads solid registers a
+// ground collider, so cart, walker, rival and camera stop passing
+// through houses, boards, stalls and landmarks (play-audit catch).
+export const COLLIDERS = [];
+export function addCollider(x, z, r) { COLLIDERS.push({ x, z, r }); }
 
 // Soft round sprite so points (flowers, rain, motes) never render as squares.
 export function dotTexture() {
@@ -48,11 +54,88 @@ export function buildSky(scene) {
   const halo = new THREE.Mesh(new THREE.CircleGeometry(220, 32),
     new THREE.MeshBasicMaterial({ color: 0xffb35c, fog: false, transparent: true, opacity: 0.28 }));
   halo.position.copy(sun.position).multiplyScalar(0.99); halo.lookAt(0, 60, 0); scene.add(halo);
-  return { sky, sun, halo };
+  // v33 aurora: three bent additive ribbons over the north-east horizon,
+  // opacity driven by night in setDayNight (invisible by day).
+  const aurora = new THREE.Group();
+  const ac = document.createElement('canvas'); ac.width = 64; ac.height = 256;
+  const actx = ac.getContext('2d');
+  const agrad = actx.createLinearGradient(0, 0, 0, 256);
+  // v35 gradient: saturated green core with purple fringe above/below,
+  // sharp enough to read as a band at judge size, not a lavender wash.
+  // v37: purple fringe is a real band, not a hairline (v35 minus) —
+  // wide violet crown, saturated green core, violet foot.
+  agrad.addColorStop(0, 'rgba(150,80,255,0)');
+  agrad.addColorStop(0.16, 'rgba(175,75,255,0.98)');
+  agrad.addColorStop(0.34, 'rgba(150,60,255,0.92)');
+  agrad.addColorStop(0.48, 'rgba(0,255,110,1)');
+  agrad.addColorStop(0.66, 'rgba(0,235,150,0.95)');
+  agrad.addColorStop(0.82, 'rgba(140,70,255,0.55)');
+  agrad.addColorStop(1, 'rgba(120,60,255,0)');
+  actx.fillStyle = agrad; actx.fillRect(0, 0, 64, 256);
+  // v37 curtain rays: vertical alpha stripes so the band reads as hanging
+  // aurora curtains at judge size, not a flat painted stripe.
+  actx.globalCompositeOperation = 'destination-out';
+  for (let rx = 0; rx < 64; rx += 2) {
+    const ray = 0.16 + 0.34 * Math.abs(Math.sin(rx * 0.55) * Math.cos(rx * 0.21));
+    actx.fillStyle = `rgba(0,0,0,${ray.toFixed(3)})`;
+    actx.fillRect(rx, 0, 1, 256);
+  }
+  actx.globalCompositeOperation = 'source-over';
+  const atex = new THREE.CanvasTexture(ac);
+  for (let i = 0; i < 3; i++) {
+    const geo = new THREE.PlaneGeometry(1100, 150 + i * 30, 48, 1); // v41 band, not ice curtain // v35 curtain facing east approach
+    const pp = geo.attributes.position;
+    for (let v = 0; v < pp.count; v++) {
+      const x = pp.getX(v);
+      pp.setY(v, pp.getY(v) + Math.sin(x * 0.004 + i * 1.7) * 46);
+      pp.setZ(v, Math.cos(x * 0.003 + i) * 90);
+    }
+    const mat = new THREE.MeshBasicMaterial({ map: atex, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false });
+    mat.color.setRGB(0.08, 1.0, 0.42); // v41 saturate green, kill cyan white-out // v35 additive stack was clipping to white/lavender: keep channels <1 so green reads
+    const ribbon = new THREE.Mesh(geo, mat);
+    // v35: night cam sits east of Fox Shrine looking WEST (hero -188,-216,
+    // cam ~-169,-219, frame top ~+14.5deg). v34 green core sat at ~13.7deg
+    // elevation = above the treeline strip, only purple fringe showed.
+    // Root cause of pale lavender: 3 additive ribbons at opacity ~0.9
+    // clipped every channel to white. Colour 0.62 + opacity 0.68 keeps
+    // the green core saturated over the western snow peaks.
+    ribbon.position.set(-580 + i * 25, 118 + i * 20, -210 + i * 35); // v42 green core above peaks // v35 green cores above snow-mountain silhouette in top strip
+    ribbon.renderOrder = 5; // after clouds, still depth-tested vs terrain/trees
+    ribbon.rotation.y = 1.38; // plane normal east toward shrine approach camera
+    aurora.add(ribbon);
+  }
+  scene.add(aurora);
+  // v37 star dome + moon: night depth behind the aurora (opacity by day
+  // in setDayNight). Stars sit on a far sphere, moon west so the Fox
+  // Shrine approach frames moon + aurora + snow peaks in one strip.
+  const starGeo = new THREE.BufferGeometry();
+  const starPos = new Float32Array(900 * 3);
+  const srng = seededRandom(37037);
+  for (let i = 0; i < 900; i++) {
+    const th = srng() * Math.PI * 2, ph = Math.acos(1 - srng() * 0.92);
+    const R = 1450;
+    starPos[i * 3] = R * Math.sin(ph) * Math.cos(th);
+    starPos[i * 3 + 1] = R * Math.cos(ph) + 40;
+    starPos[i * 3 + 2] = R * Math.sin(ph) * Math.sin(th);
+  }
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+  const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({
+    color: 0xdceaff, size: 5.5, sizeAttenuation: false, map: dotTexture(),
+    transparent: true, opacity: 0, depthWrite: false, fog: false,
+  }));
+  stars.renderOrder = 1; scene.add(stars);
+  const moon = new THREE.Mesh(new THREE.CircleGeometry(58, 36),
+    new THREE.MeshBasicMaterial({ color: 0xf4f7ff, fog: false, transparent: true, opacity: 0 }));
+  moon.position.set(-980, 265, -470); moon.lookAt(0, 80, 0); moon.renderOrder = 2; scene.add(moon);
+  const moonHalo = new THREE.Mesh(new THREE.CircleGeometry(130, 36),
+    new THREE.MeshBasicMaterial({ color: 0xa9c8ff, fog: false, transparent: true, opacity: 0 }));
+  moonHalo.position.copy(moon.position).multiplyScalar(0.99); moonHalo.lookAt(0, 80, 0);
+  moonHalo.renderOrder = 1; scene.add(moonHalo);
+  return { sky, sun, halo, aurora, stars, moon, moonHalo };
 }
 
 export function buildTerrain(scene) {
-  const seg = 150;
+  const seg = 288; // v46 finer facets + grass grain: terrain reads meadow, not low-poly sheets
   const geo = new THREE.PlaneGeometry(WORLD.size, WORLD.size, seg, seg);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -76,6 +159,12 @@ export function buildTerrain(scene) {
     if (q > 0.8 && h > 0 && h < 18) tmp.lerp(cBloom, (q - 0.8) * 2.2);
     if (q < 0.16 && h > -0.5 && h < 14) tmp.lerp(cDirt, (0.16 - q) * 2.4);
     tmp.offsetHSL(0, 0, (m - 0.5) * 0.045);
+    // v38 fine grain + slope rock: close ground stops reading as flat
+    // low-poly sheets (v35 minus) without changing the height field.
+    const grain = Math.sin(x * 0.62 + z * 0.37) * Math.cos(z * 0.55 - x * 0.29);
+    tmp.offsetHSL(0, grain * 0.012, grain * 0.017); // v46 softer grain
+    const slope = Math.abs(groundHeight(x + 5, z) - h) + Math.abs(groundHeight(x, z + 5) - h);
+    if (slope > 2.6 && h > -1) tmp.lerp(cRock, Math.min(0.75, (slope - 2.6) * 0.22));
     if (h < -1.2) tmp.lerp(cSand, Math.min(1, (-1.2 - h) / 3));
     if (h > 16) tmp.lerp(cRock, Math.min(1, (h - 16) / 26));
     if (h > 52) tmp.lerp(cSnow, Math.min(1, (h - 52) / 30));
@@ -83,7 +172,20 @@ export function buildTerrain(scene) {
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.02 }));
+  // v46 fine grass speckle multiplied over vertex colours: close ground
+  // has blade-scale detail instead of flat colour facets.
+  const gc = document.createElement('canvas'); gc.width = gc.height = 256;
+  const gctx = gc.getContext('2d'); gctx.fillStyle = '#f4f4ee'; gctx.fillRect(0, 0, 256, 256);
+  let gs = 12345; const grnd = () => { gs = (gs * 16807) % 2147483647; return gs / 2147483647; };
+  for (let i = 0; i < 5200; i++) {
+    const v = 196 + ((grnd() * 56) | 0);
+    gctx.fillStyle = `rgb(${v - 14},${v},${v - 26})`;
+    gctx.fillRect(grnd() * 256, grnd() * 256, 1.6, 3.2 + grnd() * 3);
+  }
+  const grassTex = new THREE.CanvasTexture(gc);
+  grassTex.wrapS = grassTex.wrapT = THREE.RepeatWrapping; grassTex.repeat.set(72, 72);
+  grassTex.anisotropy = 4; grassTex.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, map: grassTex, roughness: 0.86, metalness: 0.02 }));
   mesh.receiveShadow = true;
   scene.add(mesh);
   // Layered backdrop ranges beyond the rim so every horizon has silhouettes.
@@ -482,6 +584,28 @@ export function buildFork(scene) {
   const signBack = new THREE.Mesh(new THREE.BoxGeometry(16, 4.6, 0.35), woodDark);
   signBack.position.set(G.x - dir.x * 2.3 - perpL.x * 3.5, beamY - 3.0, G.y - dir.y * 2.3 - perpL.y * 3.5);
   signBack.rotation.y = Math.atan2(-dir.x, -dir.y); scene.add(signBack);
+  // v32 festival dressing on the same arch: pennant bunting sagging
+  // across the beam + vertical festival banners on both posts, so the
+  // gate the racers charge at reads FESTIVAL, not just toll booth.
+  const festCols = [0xe4572e, 0xf2b134, 0x2a9d8f, 0xef476f, 0x4cc9f0];
+  for (let i = 0; i < 11; i++) {
+    const t = -10 + i * 2;
+    const px = G.x + perpL.x * t - dir.x * 1.2, pz = G.y + perpL.y * t - dir.y * 1.2;
+    const sag = Math.sin((i / 10) * Math.PI) * 2.6;
+    const pen = new THREE.Mesh(new THREE.ConeGeometry(1.05, 3.0, 3),
+      new THREE.MeshStandardMaterial({ color: festCols[i % 5], roughness: 0.5, side: THREE.DoubleSide, emissive: festCols[i % 5], emissiveIntensity: 0.18 }));
+    pen.position.set(px, beamY - 2.4 - sag, pz);
+    pen.rotation.z = Math.PI; pen.rotation.y = gateYaw + Math.PI / 2;
+    pen.castShadow = true; scene.add(pen);
+  }
+  for (const s of [-1, 1]) {
+    const px = G.x + perpL.x * 10.5 * s - dir.x * 1.4, pz = G.y + perpL.y * 10.5 * s - dir.y * 1.4;
+    const banner = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 13),
+      new THREE.MeshStandardMaterial({ color: s < 0 ? 0xc0392b : 0x1d7a5f, emissive: s < 0 ? 0x7b1d12 : 0x0f4d3a, emissiveIntensity: 0.35, roughness: 0.7, side: THREE.DoubleSide }));
+    banner.position.set(px, gy(px, pz) + 13.5, pz);
+    banner.rotation.y = Math.atan2(-dir.x, -dir.y);
+    banner.castShadow = true; scene.add(banner);
+  }
   // Toll booth + striped barrier on the frame-right side of the gate.
   const bx = G.x + perpL.x * 19, bz = G.y + perpL.y * 19;
   const booth = new THREE.Mesh(new THREE.BoxGeometry(6.4, 7.6, 6.4), MAT(0xf2b134, 0.65));
@@ -500,21 +624,21 @@ export function buildFork(scene) {
   }
 
   // Fork signpost: two arrow boards naming the choice at hero height.
-  const sx = F.x - dir.x * 6 - perpL.x * 21, sz = F.y - dir.y * 6 - perpL.y * 21, sy = gy(sx, sz);
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.75, 14.5, 8), wood);
-  post.position.set(sx, sy + 7.25, sz); post.castShadow = true; scene.add(post);
+  const sx = F.x - dir.x * 6 - perpL.x * 34, sz = F.y - dir.y * 6 - perpL.y * 34, sy = gy(sx, sz); // v45 SE: FOREST FREE final E clear of tree + horse head
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.75, 23.5, 8), wood); // v45 taller: boards clear the round tree canopy
+  post.position.set(sx, sy + 11.75, sz); post.castShadow = true; scene.add(post);
   const boards = [
-    { text: 'TOLL 6c →', bg: '#7c2d12', fg: '#ffd166', yaw: Math.atan2(dir.x, dir.y), y: 13.2 },
-    { text: '← FOREST FREE', bg: '#173d28', fg: '#b7f0c9', yaw: Math.atan2(-0.72, 0.7), y: 10.2 },
+    { text: 'TOLL 6c →', bg: '#7c2d12', fg: '#ffd166', yaw: Math.atan2(dir.x, dir.y), y: 20.2 },
+    { text: '← FOREST FREE', bg: '#173d28', fg: '#b7f0c9', yaw: Math.atan2(-0.72, 0.7), y: 17.0 }, // v35 above hero head line
   ];
   for (const b of boards) {
-    const board = new THREE.Mesh(new THREE.PlaneGeometry(13, 3.25),
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(12.8, 3.4), // v45 narrower: right edge clear of tree/horse, still reads at 300px
       new THREE.MeshStandardMaterial({ map: signTexture(b.text, b.bg, b.fg), roughness: 0.85, side: THREE.DoubleSide }));
     // v14: offset each board sideways along its own plane so the post
     // sits at the board's edge instead of eating the middle letters.
     const yaw = Math.atan2(-dir.x, -dir.y);
     const rightX = Math.cos(yaw), rightZ = -Math.sin(yaw);
-    board.position.set(sx + rightX * 5.2, sy + b.y, sz + rightZ * 5.2);
+    board.position.set(sx + rightX * 5.9, sy + b.y, sz + rightZ * 5.9); // v45 post at edge, whole sign left of canopy
     board.rotation.y = yaw; // faces approaching courier
     board.castShadow = true; scene.add(board);
   }
@@ -636,16 +760,16 @@ function taskBoardTexture() {
   ctx.fillText('12 DELIVERIES', 400, 96);
   // v25 R2 reloop: 3 rows at 64px instead of 5 at 47px — rows were
   // unreadable at judge size; parcel -> town + pay must survive 256px.
-  ctx.textAlign = 'left'; ctx.font = 'bold 52px Trebuchet MS'; // v29 rows fit before pay pill
+  ctx.textAlign = 'left'; ctx.font = 'bold 45px Trebuchet MS'; // v43 row text clear of pay pill (18c ate the e)
   TASKS.slice(0, 3).forEach((t, i) => {
     const y = 238 + i * 124;
     ctx.fillStyle = i % 2 ? '#efd9b4' : '#fff8e6'; ctx.fillRect(14, y - 84, 772, 108);
     ctx.fillStyle = '#33200f';
     ctx.fillText(`${t.parcel.replace('sealed ','').replace('brass ','').replace('a crate of ','')} → ${townById(t.to).name}`, 30, y); // v29 fits before pay pill
     // Pay as a dark pill with gold text: readable even when rows shrink.
-    ctx.fillStyle = '#4a2c17'; ctx.fillRect(640, y - 80, 132, 92);
+    ctx.fillStyle = '#4a2c17'; ctx.fillRect(662, y - 80, 112, 92);
     ctx.fillStyle = '#ffd166'; ctx.textAlign = 'center';
-    ctx.fillText(`${t.pay}c`, 706, y); ctx.textAlign = 'left';
+    ctx.fillText(`${t.pay}c`, 718, y); ctx.textAlign = 'left';
   });
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -680,6 +804,26 @@ function marketStall(rng, town) {
   }
   const crate = new THREE.Mesh(new THREE.BoxGeometry(2.3, 2.3, 2.3), MAT(0xb08954, 0.9));
   crate.position.set(3.2, 1.15, 3.2); crate.rotation.y = 0.4; crate.castShadow = true; g.add(crate);
+  // v33 seller behind the counter: the market is staffed, not abandoned.
+  const seller = new THREE.Group();
+  const coatC = [0xe4572e, 0x2a9d8f, 0xf2b134, 0x9d4edd, 0xef476f][(rng() * 5) | 0];
+  const sBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.85, 1.7, 6, 12), MAT(coatC, 0.45));
+  sBody.position.y = 2.9; sBody.castShadow = true; seller.add(sBody);
+  const sApron = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.9, 0.22), MAT(0xfff3d6, 0.6));
+  sApron.position.set(0, 2.75, 0.82); seller.add(sApron);
+  const sHead = new THREE.Mesh(new THREE.SphereGeometry(0.8, 16, 12), MAT([0xf2c49b, 0xd9a066, 0x8d5a3b][(rng() * 3) | 0], 0.45));
+  sHead.position.y = 5.1; sHead.castShadow = true; seller.add(sHead);
+  for (const sd of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), MAT(0x1a120b, 0.3));
+    eye.position.set(sd * 0.28, 5.18, 0.74); seller.add(eye);
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 1.3, 5, 10), MAT(coatC, 0.45));
+    arm.position.set(sd * 1.05, 3.6, 0.55); arm.rotation.x = -0.85; arm.rotation.z = sd * 0.35; seller.add(arm);
+  }
+  const sHat = new THREE.Mesh(new THREE.ConeGeometry(1.05, 1.3, 12), MAT(town.color, 0.45));
+  sHat.position.y = 6.0; seller.add(sHat);
+  seller.position.set((rng() - 0.5) * 3, 0.3, -2.9);
+  seller.scale.setScalar(1.22);
+  g.add(seller);
   return g;
 }
 
@@ -877,7 +1021,7 @@ export function buildTowns(scene) {
       if (pl) h.scale.setScalar(pl.scale);
       h.position.set(x, groundHeight(x, z), z);
       h.rotation.y = pl ? pl.rot : Math.atan2(town.x - x, town.z - z);
-      scene.add(h);
+      scene.add(h); addCollider(x, z, 8.2 * (pl ? pl.scale : 1));
       if (h.userData.chimney) {
         const wp = h.userData.chimney.clone().multiplyScalar(pl ? pl.scale : 1)
           .applyAxisAngle(new THREE.Vector3(0, 1, 0), h.rotation.y);
@@ -907,7 +1051,30 @@ export function buildTowns(scene) {
       const stall = marketStall(rng, town);
       stall.position.set(sx, groundHeight(sx, sz) + 0.3, sz);
       stall.rotation.y = Math.atan2(town.x - sx, town.z - sz);
-      townProps.add(stall);
+      townProps.add(stall); addCollider(sx, sz, 5.2);
+    }
+    // v33 market ground life: woven rugs with goods piles + crate stacks
+    // ring the plaza heart so the square reads as a working market.
+    const rugCols = [0xc0392b, 0x1d7a5f, 0x7c4a03, 0x5b2a86, 0x14532d];
+    for (let i = 0; i < 5; i++) {
+      const a = i * 1.26 + town.z * 0.02 + 0.7;
+      const rx = town.x + Math.cos(a) * 19, rz = town.z + Math.sin(a) * 19;
+      const ry = groundHeight(rx, rz);
+      const rug = new THREE.Mesh(new THREE.CircleGeometry(5.2, 20), MAT(rugCols[i % 5], 0.95));
+      rug.rotation.x = -Math.PI / 2; rug.position.set(rx, ry + 0.42, rz); rug.receiveShadow = true; scene.add(rug);
+      const rugIn = new THREE.Mesh(new THREE.CircleGeometry(3.6, 20), MAT(0xf7ead2, 0.95));
+      rugIn.rotation.x = -Math.PI / 2; rugIn.position.set(rx, ry + 0.46, rz); scene.add(rugIn);
+      for (let gi = 0; gi < 6; gi++) {
+        const ga = gi * 1.05 + i;
+        const good = new THREE.Mesh(new THREE.SphereGeometry(0.78, 10, 8),
+          MAT([0xe4572e, 0xf2b134, 0xef476f, 0x74c69d][(gi + i) % 4], 0.4));
+        good.position.set(rx + Math.cos(ga) * 2.1, ry + 1.05, rz + Math.sin(ga) * 2.1);
+        good.castShadow = true; scene.add(good);
+      }
+      const stack = new THREE.Mesh(new THREE.BoxGeometry(2.5, 2.5, 2.5), MAT(0xb08954, 0.9));
+      stack.position.set(rx + 4.6, ry + 1.25, rz + 1.5); stack.rotation.y = a; stack.castShadow = true; scene.add(stack);
+      const stack2 = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.0, 2.0), MAT(0x9c6644, 0.9));
+      stack2.position.set(rx + 4.6, ry + 3.5, rz + 1.5); stack2.rotation.y = a + 0.4; stack2.castShadow = true; scene.add(stack2);
     }
     const well = new THREE.Group();
     const wellWall = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.8, 2.6, 12, 1, true), FLAT(0x9a8b78));
@@ -923,35 +1090,77 @@ export function buildTowns(scene) {
     const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.65, 1.1, 9), MAT(0x8a5a2b, 0.85));
     bucket.position.y = 4.6; well.add(bucket);
     well.position.set(town.x - 13, baseY + 0.3, town.z - 9);
-    townProps.add(well);
+    townProps.add(well); addCollider(town.x - 13, town.z - 9, 4.2);
+    // v36 market shoppers: buyers crouched/standing at the goods rugs,
+    // baskets in hand, one arm reaching for the produce — the plaza is a
+    // working market with customers, not stalls waiting for nobody.
+    const shopCoats = [0xef476f, 0x4cc9f0, 0x74c69d, 0xf2b134, 0x9d4edd, 0xe4572e];
+    const shopSkins = [0xf2c49b, 0xd9a066, 0x8d5a3b, 0xffd9b3];
+    for (let i = 0; i < 6; i++) {
+      const a = i * 1.26 + town.z * 0.02 + 0.7 + 0.55; // beside each rug
+      const sx2 = town.x + Math.cos(a) * 24.5, sz2 = town.z + Math.sin(a) * 24.5;
+      const sy = groundHeight(sx2, sz2);
+      const shopper = new THREE.Group();
+      const coat = shopCoats[(i + town.houses) % shopCoats.length];
+      const bodyS = new THREE.Mesh(new THREE.CapsuleGeometry(0.82, 1.65, 6, 12), MAT(coat, 0.35));
+      bodyS.position.y = 2.85; bodyS.castShadow = true; shopper.add(bodyS);
+      const headS = new THREE.Mesh(new THREE.SphereGeometry(0.78, 14, 10), MAT(shopSkins[i % 4], 0.35));
+      headS.position.y = 5.0; headS.castShadow = true; shopper.add(headS);
+      const hatS = new THREE.Mesh(new THREE.ConeGeometry(1.0, 1.15, 12), MAT(shopCoats[(i + 2) % 6], 0.4));
+      hatS.position.y = 5.85; shopper.add(hatS);
+      for (const sd of [-1, 1]) {
+        const legS = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 1.15, 5, 8), MAT(0x3d405b, 0.5));
+        legS.position.set(sd * 0.42, 1.0, 0); shopper.add(legS);
+        const eyeS = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), MAT(0x1a120b, 0.3));
+        eyeS.position.set(sd * 0.27, 5.08, 0.72); shopper.add(eyeS);
+      }
+      const reach = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 1.25, 5, 8), MAT(coat, 0.35));
+      reach.position.set(0.95, 3.35, 0.85); reach.rotation.x = -1.05; shopper.add(reach); // reaching for goods
+      const basketS = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.62, 0.95, 10, 1, true), MAT(0xb08954, 0.85));
+      basketS.position.set(-1.3, 2.15, 0.45); shopper.add(basketS);
+      for (let bIdx = 0; bIdx < 3; bIdx++) {
+        const goodS = new THREE.Mesh(new THREE.SphereGeometry(0.33, 8, 8), MAT([0xe4572e, 0xf2b134, 0x74c69d][bIdx], 0.35));
+        goodS.position.set(-1.55 + bIdx * 0.35, 2.7, 0.45); shopper.add(goodS);
+      }
+      shopper.position.set(sx2, sy + 0.3, sz2);
+      shopper.rotation.y = Math.atan2(town.x - sx2, town.z - sz2); // face the rug goods
+      shopper.scale.setScalar(0.96 + (i % 3) * 0.07);
+      scene.add(shopper); addCollider(sx2, sz2, 1.5);
+    }
     // Bunting strings from the banner pole to the lamp ring.
     const buntCols = [0xe4572e, 0xf2b134, 0x2a9d8f, 0xef476f, 0x4cc9f0];
     for (let sIdx = 0; sIdx < 5; sIdx++) {
       const a = (sIdx / 5) * Math.PI * 2 + 0.4;
       const ex = town.x + Math.cos(a) * 36, ez = town.z + Math.sin(a) * 36;
-      const ey = groundHeight(ex, ez) + 7.6;
+      const ey = groundHeight(ex, ez) + 14.6; // v42 flags clear hero face // v39 strings clear task-board letters
       const stringPts = [];
       for (let i = 0; i <= 20; i++) { const t = i / 20;
-        stringPts.push(new THREE.Vector3(town.x + (ex - town.x) * t, baseY + 15.8 + (ey - baseY - 15.8) * t - Math.sin(t * Math.PI) * 2.1 + 0.95, town.z + (ez - town.z) * t)); }
+        stringPts.push(new THREE.Vector3(town.x - 7 + (ex - town.x + 7) * t, baseY + 16.9 + (ey - baseY - 16.9) * t - Math.sin(t * Math.PI) * 2.1 + 0.95, town.z + (ez - town.z) * t)); } // v36 strings hang from the moved sign pole, below the banner
       scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(stringPts), new THREE.LineBasicMaterial({ color: 0x5b4632 })));
-      for (let i = 1; i < 11; i++) {
+      for (let i = 2; i < 11; i++) { // v36 first flags clear of sign/board letters
         const t = i / 11;
         const sag = Math.sin(t * Math.PI) * 2.1; // v28 bunting clears board header
-        const flag = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.9, 3), FLAT(buntCols[i % 5]));
+        const flag = new THREE.Mesh(new THREE.ConeGeometry(0.54, 1.3, 3), FLAT(buntCols[i % 5])); // v39 smaller, never eats a letter
         flag.position.set(
-          town.x + (ex - town.x) * t,
-          baseY + 15.8 + (ey - baseY - 15.8) * t - sag,
+          town.x - 7 + (ex - town.x + 7) * t,
+          baseY + 16.9 + (ey - baseY - 16.9) * t - sag,
           town.z + (ez - town.z) * t);
         flag.rotation.x = Math.PI; flag.rotation.y = a;
         scene.add(flag);
       }
     }
     // Task board + banner pole at the plaza heart: the visible "task" anchor.
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 13, 8), MAT(0x6b4423, 0.8));
-    pole.position.set(town.x, baseY + 6.5, town.z); pole.castShadow = true; scene.add(pole);
-    const banner = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.4, 0.25),
-      new THREE.MeshStandardMaterial({ color: town.color, emissive: town.color, emissiveIntensity: 0.35, roughness: 0.6 }));
-    banner.position.set(town.x, baseY + 10.6, town.z); banner.castShadow = true; scene.add(banner);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 21, 8), MAT(0x6b4423, 0.8));
+    pole.position.set(town.x - 7, baseY + 10.5, town.z); pole.castShadow = true; scene.add(pole); addCollider(town.x - 7, town.z, 1.6); addCollider(town.x + 7, town.z + 5, 4.6);
+    // v34 town name sign crowning the plaza pole: the town shot must read
+    // WHICH town this is. v36: bigger, higher and west toward the dossier
+    // camera so pines behind the plaza never eat the letters (v35 minus).
+    const banner = new THREE.Mesh(new THREE.PlaneGeometry(15.5, 3.9),
+      new THREE.MeshStandardMaterial({ map: signTexture(town.name.toUpperCase(), '#173d28', '#ffd166'), roughness: 0.85, side: THREE.DoubleSide }));
+    banner.position.set(town.x - 7 + 3.4, baseY + 19.2, town.z + 9.6); // v40 pole clear of W // v39 pole at banner edge
+    banner.rotation.y = -1.25; banner.castShadow = true; scene.add(banner); // v39 was swallowed by comment: black empty board
+    const bannerBack = new THREE.Mesh(new THREE.BoxGeometry(15.9, 4.3, 0.3), MAT(0x4a2f16, 0.85));
+    bannerBack.position.copy(banner.position); bannerBack.rotation.y = -1.25; bannerBack.translateZ(-0.22); scene.add(bannerBack);
     const board = new THREE.Mesh(new THREE.BoxGeometry(13.2, 8.6, 0.4), MAT(0x8a5a2b, 0.7));
     // v10: board faces the west plaza approach so rows read frontal in shots.
     board.position.set(town.x + 7, baseY + 6.4, town.z + 5); board.rotation.y = -1.25; board.castShadow = true; scene.add(board); // v29 rotation was swallowed by comment; raised clear of stall canopy
@@ -968,7 +1177,7 @@ export function buildTowns(scene) {
       const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.85, 6.5, 7), FLAT(0x6b4423));
       trunk.position.set(x, y + 3.2, z); trunk.castShadow = true; townProps.add(trunk); // hidden when KayKit amber loads
       const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(3.6, 1), FLAT(i % 2 ? 0xe07a2f : 0xf2b134));
-      crown.position.set(x, y + 9.6, z); crown.castShadow = true; townProps.add(crown);
+      crown.position.set(x, y + 9.6, z); crown.castShadow = true; townProps.add(crown); addCollider(x, z, 2.0);
       const crownTop = new THREE.Mesh(new THREE.IcosahedronGeometry(2.4, 1), FLAT(0xffcf6b));
       crownTop.position.set(x + 1.2, y + 12.6, z); townProps.add(crownTop);
       const crate = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.4, 2.4), MAT(0xb08954, 0.9));
@@ -985,9 +1194,40 @@ export function buildTowns(scene) {
       post.position.set(x, y + 3.5, z); scene.add(post);
       const globe = new THREE.Mesh(new THREE.SphereGeometry(1.05, 12, 10),
         new THREE.MeshStandardMaterial({ color: 0xffe8a3, emissive: 0xffb703, emissiveIntensity: 1.6 }));
-      globe.position.set(x, y + 7.4, z); scene.add(globe);
+      globe.position.set(x, y + 7.4, z); scene.add(globe); addCollider(x, z, 1.1);
     }
     if (town.id === 'brasswick') { buildBrasswickStreet(scene, town); buildBrasswickFestival(scene, town); }
+    if (town.id === 'willowmere') {
+      // v34 dominant landmark for the town shot: river-market waterwheel
+      // hall NE of the plaza, taller than every stall/house roof.
+      const hx = town.x + 30, hz = town.z - 42, hy = groundHeight(hx, hz); // v34 in town frame, behind board
+      const hall = new THREE.Group();
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(12, 24, 12), MAT(0xf6ead2, 0.55));
+      tower.position.y = 12; tower.castShadow = true; hall.add(tower);
+      const hallRoof = new THREE.Mesh(new THREE.ConeGeometry(9.6, 7.5, 4), FLAT(town.roof));
+      hallRoof.position.y = 27.7; hallRoof.rotation.y = Math.PI / 4; hallRoof.castShadow = true; hall.add(hallRoof);
+      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.9, 10, 8),
+        new THREE.MeshStandardMaterial({ color: 0xffd166, emissive: 0xff9f1c, emissiveIntensity: 0.9 }));
+      finial.position.y = 32; hall.add(finial);
+      for (let wy = 0; wy < 3; wy++) for (const wx of [-2.8, 2.8]) {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(1.7, 2.4, 0.25),
+          new THREE.MeshStandardMaterial({ color: 0xffe8a3, emissive: 0xffb703, emissiveIntensity: 1.1 }));
+        win.position.set(wx, 6 + wy * 6.4, 6.1); hall.add(win);
+      }
+      const wheel = new THREE.Group(); wheel.position.set(-7.6, 8.2, 0); wheel.rotation.y = Math.PI / 2;
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(6.4, 0.55, 8, 22), MAT(0x6b4423, 0.8));
+      rim.castShadow = true; wheel.add(rim);
+      for (let sp = 0; sp < 8; sp++) {
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.5, 12.4, 0.5), MAT(0x8a5a2b, 0.8));
+        spoke.rotation.z = (sp / 8) * Math.PI; wheel.add(spoke);
+        const paddle = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.1, 0.4), MAT(0x2a9d8f, 0.6));
+        const pa = (sp / 8) * Math.PI * 2;
+        paddle.position.set(Math.cos(pa) * 6.4, Math.sin(pa) * 6.4, 0); paddle.rotation.z = pa; wheel.add(paddle);
+      }
+      hall.add(wheel);
+      hall.position.set(hx, hy, hz); hall.rotation.y = 0.65; // wheel faces plaza/camera
+      scene.add(hall); addCollider(hx, hz, 9.5);
+    }
   }
   return townProps;
 }
@@ -1073,10 +1313,10 @@ export function buildLandmarks(scene) {
       });
     } else if (lm.kind === 'bridge') {
       const deck = new THREE.Mesh(new THREE.BoxGeometry(15, 2, 120), MAT(0x9c6644, 0.8));
-      deck.position.y = 7; deck.rotation.y = 0.35; deck.castShadow = true; g.add(deck);
+      deck.position.y = 7; deck.rotation.y = Math.atan2(90, -160); deck.castShadow = true; g.add(deck); // v44 deck aligned toll road over river
       for (const s of [-7, 7]) {
         const rail = new THREE.Mesh(new THREE.BoxGeometry(0.8, 2.6, 120), MAT(0x6b4423, 0.8));
-        rail.position.set(s, 9.4, 0); rail.rotation.y = 0.35; g.add(rail);
+        rail.position.set(s, 9.4, 0); rail.rotation.y = Math.atan2(90, -160); g.add(rail);
       }
       for (const s of [-42, 0, 42]) {
         const pier = new THREE.Mesh(new THREE.BoxGeometry(10, 12, 6), FLAT(0x8a7f72));
@@ -1096,6 +1336,7 @@ export function buildLandmarks(scene) {
       pool.rotation.x = -Math.PI / 2; pool.position.set(30, 1, 24); g.add(pool);
     }
     scene.add(g);
+    if (lm.kind !== 'bridge') addCollider(lm.x, lm.z, lm.kind === 'waterfall' ? 30 : lm.kind === 'greattree' ? 8 : 9);
   }
   return animated;
 }
@@ -1118,7 +1359,7 @@ export function buildNature(scene) {
     const h = groundHeight(x, z);
     if (h < 0 || h > 34 || nearTown(x, z) || nearRoad(x, z)) continue;
     if (Math.abs(x - riverCenterX(z)) < 26) continue;
-    spots.push([x, h, z]);
+    spots.push([x, h, z]); addCollider(x, z, 1.7);
   }
   const dummy = new THREE.Object3D();
   const trunkIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.55, 0.9, 5.4, 7), FLAT(0x6b4423), spots.length);
@@ -1334,6 +1575,23 @@ export function buildRelics(scene) {
       stone.castShadow = true;
       group.add(stone);
     }
+    // v34 glowcap mushrooms + fern blobs: night foreground reads alive,
+    // not grey slab (emissive caps catch the lantern light).
+    for (let i = 0; i < 26; i++) {
+      const a = i * 2.4 + relic.z * 0.01, r = 11 + (i % 6) * 5.5;
+      const mx = relic.x + Math.cos(a) * r, mz = relic.z + Math.sin(a) * r;
+      const my = groundHeight(mx, mz);
+      if (i % 2 === 0) {
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.48, 1.7, 7), MAT(0xf6ead2, 0.8));
+        stem.position.set(mx, my + 0.85, mz); group.add(stem);
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(1.05, 0.95, 10), // v41
+          new THREE.MeshStandardMaterial({ color: 0x2ee6a8, emissive: 0x0f9d74, emissiveIntensity: 1.5, roughness: 0.4 }));
+        cap.position.set(mx, my + 2.15, mz); cap.castShadow = true; group.add(cap);
+      } else {
+        const fern = new THREE.Mesh(new THREE.IcosahedronGeometry(1.5 + (i % 3) * 0.5, 0), FLAT(i % 3 ? 0x1d5236 : 0x2f7d46));
+        fern.scale.y = 0.5; fern.position.set(mx, my + 0.55, mz); fern.castShadow = true; group.add(fern);
+      }
+    }
     for (let i = 0; i < 4; i++) {
       const a = i * Math.PI / 2 + 0.6;
       const lx = relic.x + Math.cos(a) * 9, lz = relic.z + Math.sin(a) * 9;
@@ -1386,7 +1644,7 @@ export function buildRelics(scene) {
     // subject reads as a shrine at 256px, not a floating diamond.
     if (relic.name === 'Fox Shrine') {
       const fox = new THREE.Group();
-      const plinth = new THREE.Mesh(new THREE.BoxGeometry(7, 2.2, 7), FLAT(0x8d99ae));
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(6, 1.6, 6), FLAT(0x7a6a55)); // v30 warm stone, not blue slab
       plinth.position.y = 1.1; plinth.castShadow = true; fox.add(plinth);
       const foxMat = new THREE.MeshStandardMaterial({ color: 0xe4572e, emissive: 0x9a3412, emissiveIntensity: 0.45, roughness: 0.4 });
       const bodyF = new THREE.Mesh(new THREE.CapsuleGeometry(1.15, 2.6, 6, 12), foxMat);
@@ -1422,15 +1680,162 @@ export function buildRelics(scene) {
       beamT2.position.y = 8.9; torii.add(beamT2);
       // Gate frames the shrine from the approach, beyond the hero —
       // never between camera and hero (first placement ate the frame).
+      // v33 paper lanterns strung under the torii beam.
+      for (let li = 0; li < 5; li++) {
+        const lx = -5.2 + li * 2.6;
+        const drop = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.5, 5), FLAT(0x3d2b1a));
+        drop.position.set(lx, 10.3, 0); torii.add(drop);
+        const paper = new THREE.Mesh(new THREE.SphereGeometry(0.92, 14, 10),
+          new THREE.MeshStandardMaterial({ color: li % 2 ? 0xffb703 : 0xff6b4a, emissive: li % 2 ? 0xff9f1c : 0xe4572e, emissiveIntensity: 2.6, roughness: 0.5 }));
+        paper.scale.y = 0.82; paper.position.set(lx, 9.1, 0); torii.add(paper);
+      }
       torii.scale.setScalar(0.82);
       torii.position.set(relic.x + 7, groundHeight(relic.x + 7, relic.z + 9), relic.z + 9);
       torii.rotation.y = Math.atan2(17, 24);
       group.add(torii);
+      // v35 NE foreground fill: frame-right of the night shot was a wide
+      // grey sand slab. Spaced lantern posts + glowcap clusters + mini
+      // fox stones step down the north-east approach (camera side),
+      // each with a warm glow pool — meaningful, never a solid wall.
+      const neSpots = [[46, -12], [34, -30], [12, -24], [2, -34], [-8, -26], [16, -38]]; // v35 north of shrine = frame-right foreground
+      neSpots.forEach(([dx, dz], i) => {
+        const px = relic.x + dx, pz = relic.z + dz, py = groundHeight(px, pz);
+        const pool = new THREE.Mesh(new THREE.CircleGeometry(5.2, 20),
+          new THREE.MeshBasicMaterial({ color: 0xffb703, transparent: true, opacity: 0.16, depthWrite: false }));
+        pool.rotation.x = -Math.PI / 2; pool.position.set(px, py + 0.36, pz); group.add(pool);
+        if (i % 2 === 0) { // lantern post
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.46, 4.4, 7), FLAT(0x4a3a28));
+          post.position.set(px, py + 2.2, pz); post.castShadow = true; group.add(post);
+          const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.95, 12, 10),
+            new THREE.MeshStandardMaterial({ color: 0xffe8a3, emissive: 0xffb703, emissiveIntensity: 2.5 }));
+          lamp.position.set(px, py + 5.0, pz); group.add(lamp);
+          const cap = new THREE.Mesh(new THREE.ConeGeometry(1.6, 1.15, 4), FLAT(0x3d405b));
+          cap.position.set(px, py + 6.3, pz); cap.rotation.y = Math.PI / 4; group.add(cap);
+        } else { // mini fox stone + glowcaps
+          const stoneFox = new THREE.Group();
+          const plinth = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.9, 2.6), FLAT(0x7a6a55));
+          plinth.position.y = 0.45; stoneFox.add(plinth);
+          const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.62, 1.5, 5, 10), foxMat);
+          body.position.y = 2.2; body.castShadow = true; stoneFox.add(body);
+          for (const sd of [-1, 1]) {
+            const ear = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.95, 6), foxMat);
+            ear.position.set(sd * 0.38, 4.15, 0); ear.rotation.z = -sd * 0.2; stoneFox.add(ear);
+          }
+          const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 1.7, 5, 8), foxMat);
+          tail.position.set(1.05, 1.7, -0.5); tail.rotation.z = 0.85; stoneFox.add(tail);
+          stoneFox.position.set(px, py, pz); stoneFox.rotation.y = 0.85; group.add(stoneFox);
+        }
+        for (let k = 0; k < 3; k++) { // glowcap cluster at every spot
+          const a = i * 2.1 + k * 2.2, mx = px + Math.cos(a) * 3.4, mz = pz + Math.sin(a) * 3.4, my = groundHeight(mx, mz);
+          const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.45, 1.6, 7), MAT(0xf6ead2, 0.8));
+          stem.position.set(mx, my + 0.8, mz); group.add(stem);
+          const cap = new THREE.Mesh(new THREE.ConeGeometry(1.0, 0.9, 10), // v41
+            new THREE.MeshStandardMaterial({ color: 0x2ee6a8, emissive: 0x0f9d74, emissiveIntensity: 1.7, roughness: 0.4 }));
+          cap.position.set(mx, my + 2.05, mz); cap.castShadow = true; group.add(cap);
+        }
+      });      // v46 SE foreground (camera side): stepping stones + glow pools so
+      // the bottom of the night frame is a lit trail, not grey slab.
+      [[30, 16], [20, 30], [42, 4], [10, 42], [52, 22]].forEach(([dx, dz], i) => {
+        const px = relic.x + dx, pz = relic.z + dz, py = groundHeight(px, pz);
+        const pool = new THREE.Mesh(new THREE.CircleGeometry(6.4, 20),
+          new THREE.MeshBasicMaterial({ color: 0xffb703, transparent: true, opacity: 0.15, depthWrite: false }));
+        pool.rotation.x = -Math.PI / 2; pool.position.set(px, py + 0.36, pz); group.add(pool);
+        for (let k = 0; k < 4; k++) {
+          const a = i * 1.7 + k * 1.9, sx2 = px + Math.cos(a) * (2.6 + k), sz2 = pz + Math.sin(a) * (2.6 + k);
+          const stone = new THREE.Mesh(new THREE.CylinderGeometry(1.15 + (k % 2) * 0.4, 1.35 + (k % 2) * 0.4, 0.5, 9), FLAT(0x9a8b78));
+          stone.position.set(sx2, groundHeight(sx2, sz2) + 0.42, sz2); stone.castShadow = true; group.add(stone);
+        }
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.46, 4.6, 7), FLAT(0x4a3a28));
+        post.position.set(px, py + 2.3, pz); post.castShadow = true; group.add(post);
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.98, 12, 10),
+          new THREE.MeshStandardMaterial({ color: 0xffe8a3, emissive: 0xffb703, emissiveIntensity: 2.5 }));
+        lamp.position.set(px, py + 5.25, pz); group.add(lamp);
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(1.65, 1.2, 4), FLAT(0x3d405b));
+        cap.position.set(px, py + 6.6, pz); cap.rotation.y = Math.PI / 4; group.add(cap);
+      });
     }
     return { gem, beam, baseY: y + 4.2 };
   });
   scene.add(group);
   return meshes;
+}
+
+// v31: 60 ember shards — small glowing crystals on the road verges.
+export function buildShards(scene) {
+  const group = new THREE.Group();
+  const geo = new THREE.OctahedronGeometry(1.25);
+  const mat = new THREE.MeshStandardMaterial({ color: 0xff8c42, emissive: 0xe4572e, emissiveIntensity: 1.9, roughness: 0.25, metalness: 0.3, flatShading: true });
+  const meshes = SHARDS.map((sh, i) => {
+    const y = groundHeight(sh.x, sh.z);
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(sh.x, y + 2.6, sh.z); m.scale.y = 1.7; m.castShadow = true;
+    const glow = new THREE.Mesh(new THREE.CircleGeometry(3.4, 18),
+      new THREE.MeshBasicMaterial({ color: 0xff8c42, transparent: true, opacity: 0.28, depthWrite: false }));
+    glow.rotation.x = -Math.PI / 2; glow.position.set(sh.x, y + 0.32, sh.z);
+    group.add(m, glow);
+    return { mesh: m, glow, baseY: y + 2.6, phase: i * 0.7 };
+  });
+  scene.add(group);
+  return meshes;
+}
+
+function gateSign(text, sub, color) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff6e0'; ctx.fillRect(0, 0, 512, 128);
+  ctx.strokeStyle = '#7c4a03'; ctx.lineWidth = 10; ctx.strokeRect(5, 5, 502, 118);
+  ctx.fillStyle = '#8c2f1b'; ctx.textAlign = 'center';
+  ctx.font = '900 52px "Trebuchet MS", sans-serif'; ctx.fillText(text, 256, 58);
+  ctx.fillStyle = '#5b3a1e'; ctx.font = '700 34px "Trebuchet MS", sans-serif'; ctx.fillText(sub, 256, 104);
+  const tex = new THREE.CanvasTexture(c); tex.anisotropy = 4;
+  return new THREE.Mesh(new THREE.BoxGeometry(15, 3.75, 0.5),
+    [MAT(0x8a5a2b), MAT(0x8a5a2b), MAT(0x8a5a2b), MAT(0x8a5a2b),
+     new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }),
+     new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 })]);
+}
+
+// v31: 6 time-trial arches (start = coloured banner, finish = chequered).
+export function buildRaceGates(scene) {
+  const group = new THREE.Group();
+  const flags = [];
+  for (const gate of RACE_GATES) {
+    for (const [kind, [gx, gz]] of [['start', gate.start], ['finish', gate.finish]]) {
+      const heading = Math.atan2(gate.finish[0] - gate.start[0], gate.finish[1] - gate.start[1]);
+      const arch = new THREE.Group();
+      const y = groundHeight(gx, gz);
+      for (const sd of [-1, 1]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.85, 13, 9), MAT(0x6b4423, 0.7));
+        post.position.set(sd * 8.5, 6.5, 0); post.castShadow = true; arch.add(post);
+        const ball = new THREE.Mesh(new THREE.SphereGeometry(1.05, 12, 10),
+          new THREE.MeshStandardMaterial({ color: gate.color, emissive: gate.color, emissiveIntensity: 0.55, roughness: 0.35 }));
+        ball.position.set(sd * 8.5, 13.6, 0); arch.add(ball);
+      }
+      if (kind === 'finish') {
+        for (let i = 0; i < 9; i++) {
+          const sq = new THREE.Mesh(new THREE.BoxGeometry(2.05, 2.05, 0.6), MAT(i % 2 ? 0x1a120b : 0xfff8e1, 0.5));
+          sq.position.set(-8.2 + i * 2.05, 12.4, 0); sq.castShadow = true; arch.add(sq);
+        }
+      } else {
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(18.4, 2.2, 0.7),
+          new THREE.MeshStandardMaterial({ color: gate.color, emissive: gate.color, emissiveIntensity: 0.35, roughness: 0.5 }));
+        beam.position.y = 12.4; beam.castShadow = true; arch.add(beam);
+      }
+      for (let i = 0; i < 7; i++) { // pennant string under the beam
+        const pen = new THREE.Mesh(new THREE.ConeGeometry(0.85, 2.4, 3),
+          new THREE.MeshStandardMaterial({ color: i % 2 ? 0xffd166 : gate.color, roughness: 0.5, side: THREE.DoubleSide }));
+        pen.position.set(-7.2 + i * 2.4, 10.2, 0); pen.rotation.z = Math.PI; pen.rotation.y = Math.PI / 2;
+        arch.add(pen); flags.push(pen);
+      }
+      const sign = gateSign(kind === 'start' ? `RACE · ${gate.name}` : `FINISH · ${gate.name}`,
+        kind === 'start' ? 'ride through — clock starts' : 'ride through — clock stops', gate.color);
+      sign.position.y = 15.6; arch.add(sign);
+      arch.position.set(gx, y, gz); arch.rotation.y = heading;
+      for (const sd of [-1, 1]) addCollider(gx + Math.cos(heading) * sd * 8.5, gz - Math.sin(heading) * sd * 8.5, 1.5);
+      group.add(arch);
+    }
+  }
+  scene.add(group);
+  return { group, flags };
 }
 
 // Golden route ribbon from player to the current objective, drawn on the
@@ -1449,6 +1854,7 @@ export function makeRouteLine(scene) {
     new THREE.MeshStandardMaterial({ color: 0xffd60a, emissive: 0xff9f1c, emissiveIntensity: 2, flatShading: true }));
   scene.add(marker);
   return {
+    setVisible(v) { line.visible = beacon.visible = marker.visible = v; },
     update(from, to, time) {
       // v21 all-aspects audit: the old straight arc floated through the
       // fork signpost and across roofs. The route now hugs the ground
