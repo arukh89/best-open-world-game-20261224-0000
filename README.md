@@ -7,8 +7,11 @@
 **Embervale Courier** — an open-world delivery adventure in a sunset valley.
 Ride your horse-cart between six named towns, deliver twelve chained parcels,
 choose the fast toll bridge or the free forest trail, find twelve hidden
-relics, talk to townsfolk, upgrade your cart, and watch day turn to night
-over the river. Keyboard and mouse, offline, no build step.
+relics, run 24 townsfolk errands (talk to any of the 24 townsfolk, E),
+collect 60 ember shards scattered along the roads, race 6 time-trial gates
+(start arch starts the clock, chequered finish arch stops it, best time
+kept), upgrade your cart, and watch day turn to night over the river.
+Keyboard and mouse, offline, no build step.
 
 Controls: WASD ride · Shift gallop · Space brake · E deliver/talk ·
 F walk on foot · M full map · Tab courier ledger + upgrades · drag to look.
